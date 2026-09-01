@@ -844,6 +844,15 @@ pub struct ChatEventPayload {
     pub error_kind: Option<String>,
     #[serde(rename = "errorCode", skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
+    /// Whether the terminal failure was classified as recoverable. A terminal
+    /// event means the runtime exhausted its local retry budget even when true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retryable: Option<bool>,
+    #[serde(rename = "retryAfterMs", skip_serializing_if = "Option::is_none")]
+    pub retry_after_ms: Option<u64>,
+    /// Number of runtime attempts made before the terminal event.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attempts: Option<u32>,
     /// Tool call ID (for tool_call_start/tool_call_end states).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
@@ -1640,11 +1649,25 @@ mod tests {
             "run_id": "run-1",
             "bcs_group_id": "group-1",
             "state": "error",
-            "errorCode": "FILE_HASH_MISMATCH"
+            "errorCode": "rate_limited",
+            "errorKind": "rate_limited",
+            "retryable": true,
+            "retryAfterMs": 2500,
+            "attempts": 3
         }))
         .expect("deserialize chat error");
 
-        assert_eq!(payload.error_code.as_deref(), Some("FILE_HASH_MISMATCH"));
+        assert_eq!(payload.error_code.as_deref(), Some("rate_limited"));
+        assert_eq!(payload.error_kind.as_deref(), Some("rate_limited"));
+        assert_eq!(payload.retryable, Some(true));
+        assert_eq!(payload.retry_after_ms, Some(2500));
+        assert_eq!(payload.attempts, Some(3));
+
+        let serialized = serde_json::to_value(payload).expect("serialize chat error");
+        assert_eq!(serialized["errorKind"], "rate_limited");
+        assert_eq!(serialized["retryable"], true);
+        assert_eq!(serialized["retryAfterMs"], 2500);
+        assert_eq!(serialized["attempts"], 3);
     }
 
     mod tool_event {

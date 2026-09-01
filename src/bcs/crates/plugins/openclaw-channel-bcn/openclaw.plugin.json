@@ -71,6 +71,36 @@
           "connectionTimeoutMs": {
             "type": "integer",
             "minimum": 1000
+          },
+          "agentRetry": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "maxAttempts": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10,
+                "default": 3
+              },
+              "baseDelayMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60000,
+                "default": 1000
+              },
+              "maxDelayMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 300000,
+                "default": 30000
+              },
+              "maxElapsedMs": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 900000,
+                "default": 90000
+              }
+            }
           }
         }
       }

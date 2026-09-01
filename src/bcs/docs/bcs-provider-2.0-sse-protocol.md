@@ -214,11 +214,17 @@ data: {"runId":"provider-run-1","seq":1,"ts":1786260000000,"state":"delta","delt
   "ts": 1786260001000,
   "state": "error",
   "errorMessage": "run terminated with status FAILED",
-  "errorKind": "runtime_error"
+  "errorKind": "rate_limited",
+  "errorCode": "rate_limited",
+  "retryable": true,
+  "retryAfterMs": 2500,
+  "attempts": 3
 }
 ```
 
-`errorKind` 和 `message` 可选。没有合法 `message.content[].text` 时，BCS 尝试
+`errorKind`、`errorCode`、`retryable`、`retryAfterMs`、`attempts` 和 `message`
+均为可选字段。`retryable=true` 的终态表示 Provider 或 Bot Runtime 已耗尽其本地
+重试预算，不表示 BCS 应立即重放。没有合法 `message.content[].text` 时，BCS 尝试
 用 `errorMessage` 补成 assistant message。
 
 ### 3.4 aborted

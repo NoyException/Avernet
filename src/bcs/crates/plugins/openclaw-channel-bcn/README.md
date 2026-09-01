@@ -61,11 +61,23 @@ The public package requires an explicit `bcsUrl` or `BCS_URL`.
   "channels": {
     "bcs": {
       "enabled": true,
-      "bcsUrl": "wss://your-bcs.example/ws/bot"
+      "bcsUrl": "wss://your-bcs.example/ws/bot",
+      "agentRetry": {
+        "maxAttempts": 3,
+        "baseDelayMs": 1000,
+        "maxDelayMs": 30000,
+        "maxElapsedMs": 90000
+      }
     }
   }
 }
 ```
+
+`agentRetry` applies only to recoverable OpenClaw failures such as HTTP 429,
+temporary unavailability, and transport timeouts. The plugin retries only
+before assistant text or tool activity is visible, preserves the original BCS
+`run_id`, honors an upstream retry delay, and emits a terminal error only when
+the retry budget is exhausted. Set `maxAttempts` to `1` to disable retries.
 
 If `channels.bcs` is missing, or neither `channels.bcs.bcsUrl` nor `BCS_URL` is set,
 the plugin can still load and register, but the BCS WebSocket runtime will not start.

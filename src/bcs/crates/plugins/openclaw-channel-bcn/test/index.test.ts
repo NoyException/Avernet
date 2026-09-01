@@ -9,6 +9,7 @@ import { getDefaultBcsUrl, listAccountIds, resolveAccount } from '../src/account
 import {
   abortAllStreams,
   cleanupAgentEventsSubscription,
+  classifyOpenClawFailure,
   combineDeliveredReplyParts,
   handleChatInject,
   handleChatSend,
@@ -41,6 +42,374 @@ function listSourceFiles(dir: string): string[] {
 }
 
 describe('openclaw-channel-bcn', () => {
+  it('classifies structured OpenClaw failures without treating permanent failures as retryable', () => {
+    assert.deepEqual(
+      classifyOpenClawFailure({
+        status: 429,
+        code: 'rate_limited',
+        message: 'provider overloaded',
+        retry_after_ms: 2500,
+      }),
+      {
+        kind: 'rate_limited',
+        code: 'rate_limited',
+        message: 'provider overloaded',
+        retryable: true,
+        retryAfterMs: 2500,
+      },
+    );
+    assert.equal(classifyOpenClawFailure({ status: 401, code: 'unauthorized' }).retryable, false);
+    assert.equal(classifyOpenClawFailure({
+      cause: { code: 'provider_error' },
+      response: { status: 503, headers: { 'retry-after': '2' } },
+    }).retryAfterMs, 2000);
+    assert.equal(classifyOpenClawFailure({ status: 429, code: 'insufficient_quota' }).kind, 'permanent');
+    assert.equal(classifyOpenClawFailure(new Error('unexpected SDK failure')).retryable, false);
+  });
+
+  it('retries a safe 429 with the same BCS run id and emits only one final', async () => {
+    const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    const responses: Array<{ ok: boolean; payload?: Record<string, unknown> }> = [];
+    let attempts = 0;
+    const client = {
+      sendResponse(_id: string, ok: boolean, payload?: Record<string, unknown>) {
+        responses.push({ ok, payload });
+      },
+      sendEvent(event: string, payload: Record<string, unknown>) {
+        events.push({ event, payload });
+      },
+    };
+    setBcsRuntime({
+      config: {
+        async loadConfig() {
+          return { channels: { bcs: { agentRetry: { maxAttempts: 3, baseDelayMs: 0, maxDelayMs: 0 } } } };
+        },
+      },
+      channel: {
+        routing: { resolveAgentRoute() { return { agentId: 'agent-1', sessionKey: 'retry-session' }; } },
+        reply: {
+          finalizeInboundContext(ctx: Record<string, unknown>) { return ctx; },
+          async dispatchReplyWithBufferedBlockDispatcher({ dispatcherOptions }: any) {
+            attempts += 1;
+            if (attempts === 1) {
+              throw { status: 429, code: 'rate_limited', message: 'busy', retry_after_ms: 0 };
+            }
+            await dispatcherOptions.deliver({ text: 'recovered' }, { kind: 'final' });
+          },
+        },
+        session: {
+          resolveStorePath() { return '/tmp/openclaw-bcn-retry'; },
+          async recordInboundSession() { return undefined; },
+        },
+      },
+    } as any);
+
+    try {
+      await handleChatSend({
+        type: 'req',
+        id: 'request-retry',
+        method: 'chat.send',
+        params: {
+          idempotency_key: 'bcs-run-retry',
+          bcs_group_id: 'group-1',
+          channel: { source: 'api' },
+          session_context: {},
+          message: { role: 'user', content: [{ type: 'text', text: 'hello' }], timestamp: Date.now() },
+        },
+      }, client as any, {
+        accountId: 'default', enabled: true, bcsUrl: 'ws://bcs', botId: 'bot-1', botName: 'Bot 1',
+        capabilities: { summary: '', domains: [], skills: [], scopes: [] },
+        heartbeatIntervalMs: 60000, reconnectIntervalMs: 5000, connectionTimeoutMs: 10000,
+      });
+
+      assert.equal(attempts, 2);
+      assert.deepEqual(responses, [{ ok: true, payload: { run_id: 'bcs-run-retry' } }]);
+      const chatEvents = events.filter(item => item.event === 'chat.event');
+      assert.deepEqual(chatEvents.map(item => item.payload.state), [ 'final' ]);
+      assert.equal((chatEvents[0].payload.message as any).content[0].text, 'recovered');
+      assert.equal(chatEvents[0].payload.run_id, 'bcs-run-retry');
+    } finally {
+      abortAllStreams();
+    }
+  });
+
+  it('emits one structured terminal error after recoverable retries are exhausted', async () => {
+    const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    let attempts = 0;
+    const client = {
+      sendResponse() {},
+      sendEvent(event: string, payload: Record<string, unknown>) { events.push({ event, payload }); },
+    };
+    setBcsRuntime({
+      config: { async loadConfig() { return { channels: { bcs: { agentRetry: { maxAttempts: 2, baseDelayMs: 0, maxDelayMs: 0 } } } }; } },
+      channel: {
+        routing: { resolveAgentRoute() { return { agentId: 'agent-1', sessionKey: 'retry-exhausted' }; } },
+        reply: {
+          finalizeInboundContext(ctx: Record<string, unknown>) { return ctx; },
+          async dispatchReplyWithBufferedBlockDispatcher() {
+            attempts += 1;
+            throw { statusCode: 429, code: 'rate_limited', message: 'busy' };
+          },
+        },
+        session: { resolveStorePath() { return '/tmp/openclaw-bcn-retry'; }, async recordInboundSession() { return undefined; } },
+      },
+    } as any);
+
+    try {
+      await handleChatSend({
+        type: 'req', id: 'retry-exhausted', method: 'chat.send',
+        params: {
+          bcs_group_id: 'group-1', channel: { source: 'api' }, session_context: {},
+          message: { role: 'user', content: [{ type: 'text', text: 'hello' }], timestamp: Date.now() },
+        },
+      }, client as any, {
+        accountId: 'default', enabled: true, bcsUrl: 'ws://bcs', botId: 'bot-1', botName: 'Bot 1',
+        capabilities: { summary: '', domains: [], skills: [], scopes: [] },
+        heartbeatIntervalMs: 60000, reconnectIntervalMs: 5000, connectionTimeoutMs: 10000,
+      });
+
+      assert.equal(attempts, 2);
+      const chatEvents = events.filter(item => item.event === 'chat.event');
+      assert.equal(chatEvents.length, 1);
+      assert.equal(chatEvents[0].payload.state, 'error');
+      assert.equal(chatEvents[0].payload.errorKind, 'rate_limited');
+      assert.equal(chatEvents[0].payload.errorCode, 'rate_limited');
+      assert.equal(chatEvents[0].payload.retryable, true);
+      assert.equal(chatEvents[0].payload.attempts, 2);
+    } finally {
+      abortAllStreams();
+    }
+  });
+
+  it('does not retry a permanent OpenClaw authentication failure', async () => {
+    const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    let attempts = 0;
+    const client = {
+      sendResponse() {},
+      sendEvent(event: string, payload: Record<string, unknown>) { events.push({ event, payload }); },
+    };
+    setBcsRuntime({
+      config: { async loadConfig() { return { channels: { bcs: { agentRetry: { maxAttempts: 3, baseDelayMs: 0, maxDelayMs: 0 } } } }; } },
+      channel: {
+        routing: { resolveAgentRoute() { return { agentId: 'agent-1', sessionKey: 'permanent-failure' }; } },
+        reply: {
+          finalizeInboundContext(ctx: Record<string, unknown>) { return ctx; },
+          async dispatchReplyWithBufferedBlockDispatcher() {
+            attempts += 1;
+            throw { response: { status: 401 }, code: 'unauthorized', message: 'invalid credentials' };
+          },
+        },
+        session: { resolveStorePath() { return '/tmp/openclaw-bcn-retry'; }, async recordInboundSession() { return undefined; } },
+      },
+    } as any);
+
+    try {
+      await handleChatSend({
+        type: 'req', id: 'permanent-failure', method: 'chat.send',
+        params: {
+          bcs_group_id: 'group-1', channel: { source: 'api' }, session_context: {},
+          message: { role: 'user', content: [{ type: 'text', text: 'hello' }], timestamp: Date.now() },
+        },
+      }, client as any, {
+        accountId: 'default', enabled: true, bcsUrl: 'ws://bcs', botId: 'bot-1', botName: 'Bot 1',
+        capabilities: { summary: '', domains: [], skills: [], scopes: [] },
+        heartbeatIntervalMs: 60000, reconnectIntervalMs: 5000, connectionTimeoutMs: 10000,
+      });
+
+      assert.equal(attempts, 1);
+      const terminal = events.find(item => item.event === 'chat.event')?.payload;
+      assert.equal(terminal?.state, 'error');
+      assert.equal(terminal?.errorKind, 'permanent');
+      assert.equal(terminal?.retryable, false);
+      assert.equal(terminal?.attempts, 1);
+    } finally {
+      abortAllStreams();
+    }
+  });
+
+  for (const sideEffect of [ 'assistant', 'tool' ] as const) {
+    it(`does not retry a 429 after an ${sideEffect} event`, async () => {
+      const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
+      let agentEventHandler: ((evt: Record<string, unknown>) => boolean) | undefined;
+      let attempts = 0;
+      const client = {
+        sendResponse() {},
+        sendEvent(event: string, payload: Record<string, unknown>) { events.push({ event, payload }); },
+      };
+      setBcsRuntime({
+        config: { async loadConfig() { return { channels: { bcs: { agentRetry: { maxAttempts: 3, baseDelayMs: 0, maxDelayMs: 0 } } } }; } },
+        events: {
+          onAgentEvent(handler: (evt: Record<string, unknown>) => boolean) {
+            agentEventHandler = handler;
+            return () => { agentEventHandler = undefined; };
+          },
+        },
+        channel: {
+          routing: { resolveAgentRoute() { return { agentId: 'agent-1', sessionKey: `side-effect-${sideEffect}` }; } },
+          reply: {
+            finalizeInboundContext(ctx: Record<string, unknown>) { return ctx; },
+            async dispatchReplyWithBufferedBlockDispatcher({ replyOptions }: any) {
+              attempts += 1;
+              replyOptions.onAgentRunStart(`side-effect-run-${sideEffect}`);
+              agentEventHandler?.({
+                runId: `side-effect-run-${sideEffect}`,
+                stream: sideEffect,
+                ts: 1,
+                data: sideEffect === 'assistant'
+                  ? { delta: 'partial answer' }
+                  : { phase: 'start', toolCallId: 'tool-1' },
+              });
+              agentEventHandler?.({
+                runId: `side-effect-run-${sideEffect}`,
+                stream: 'error',
+                ts: 2,
+                data: { status: 429, code: 'rate_limited', message: 'busy' },
+              });
+            },
+          },
+          session: { resolveStorePath() { return '/tmp/openclaw-bcn-retry'; }, async recordInboundSession() { return undefined; } },
+        },
+      } as any);
+      initAgentEventsSubscription();
+
+      try {
+        await handleChatSend({
+          type: 'req', id: `side-effect-${sideEffect}`, method: 'chat.send',
+          params: {
+            bcs_group_id: 'group-1', channel: { source: 'api' }, session_context: {},
+            message: { role: 'user', content: [{ type: 'text', text: 'hello' }], timestamp: Date.now() },
+          },
+        }, client as any, {
+          accountId: 'default', enabled: true, bcsUrl: 'ws://bcs', botId: 'bot-1', botName: 'Bot 1',
+          capabilities: { summary: '', domains: [], skills: [], scopes: [] },
+          heartbeatIntervalMs: 60000, reconnectIntervalMs: 5000, connectionTimeoutMs: 10000,
+        });
+
+        assert.equal(attempts, 1);
+        const chatEvents = events.filter(item => item.event === 'chat.event');
+        assert.equal(chatEvents.at(-1)?.payload.state, 'error');
+        assert.equal(chatEvents.at(-1)?.payload.retryable, true);
+        assert.equal(chatEvents.at(-1)?.payload.attempts, 1);
+      } finally {
+        cleanupAgentEventsSubscription();
+        abortAllStreams();
+      }
+    });
+  }
+
+  it('cancels a recoverable retry while waiting for the upstream delay', async () => {
+    const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    let attempts = 0;
+    const client = {
+      sendResponse() {},
+      sendEvent(event: string, payload: Record<string, unknown>) { events.push({ event, payload }); },
+    };
+    setBcsRuntime({
+      config: { async loadConfig() { return { channels: { bcs: { agentRetry: { maxAttempts: 3, baseDelayMs: 0, maxDelayMs: 0 } } } }; } },
+      channel: {
+        routing: { resolveAgentRoute() { return { agentId: 'agent-1', sessionKey: 'abort-retry-delay' }; } },
+        reply: {
+          finalizeInboundContext(ctx: Record<string, unknown>) { return ctx; },
+          async dispatchReplyWithBufferedBlockDispatcher() {
+            attempts += 1;
+            throw { status: 429, code: 'rate_limited', retryAfterMs: 60000 };
+          },
+        },
+        session: { resolveStorePath() { return '/tmp/openclaw-bcn-retry'; }, async recordInboundSession() { return undefined; } },
+      },
+    } as any);
+
+    const pending = handleChatSend({
+      type: 'req', id: 'abort-retry-delay', method: 'chat.send',
+      params: {
+        bcs_group_id: 'group-1', channel: { source: 'api' }, session_context: {},
+        message: { role: 'user', content: [{ type: 'text', text: 'hello' }], timestamp: Date.now() },
+      },
+    }, client as any, {
+      accountId: 'default', enabled: true, bcsUrl: 'ws://bcs', botId: 'bot-1', botName: 'Bot 1',
+      capabilities: { summary: '', domains: [], skills: [], scopes: [] },
+      heartbeatIntervalMs: 60000, reconnectIntervalMs: 5000, connectionTimeoutMs: 10000,
+    });
+
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(attempts, 1);
+    abortAllStreams();
+    await pending;
+    assert.equal(attempts, 1);
+    assert.equal(events.some(item => item.event === 'chat.event'), false);
+  });
+
+  it('ignores stale events from a failed attempt after the retry starts', async () => {
+    const events: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    let agentEventHandler: ((evt: Record<string, unknown>) => boolean) | undefined;
+    let attempts = 0;
+    const client = {
+      sendResponse() {},
+      sendEvent(event: string, payload: Record<string, unknown>) { events.push({ event, payload }); },
+    };
+    setBcsRuntime({
+      config: { async loadConfig() { return { channels: { bcs: { agentRetry: { maxAttempts: 2, baseDelayMs: 0, maxDelayMs: 0 } } } }; } },
+      events: {
+        onAgentEvent(handler: (evt: Record<string, unknown>) => boolean) {
+          agentEventHandler = handler;
+          return () => { agentEventHandler = undefined; };
+        },
+      },
+      channel: {
+        routing: { resolveAgentRoute() { return { agentId: 'agent-1', sessionKey: 'stale-retry-event' }; } },
+        reply: {
+          finalizeInboundContext(ctx: Record<string, unknown>) { return ctx; },
+          async dispatchReplyWithBufferedBlockDispatcher({ replyOptions }: any) {
+            attempts += 1;
+            const agentRunId = `stale-attempt-${attempts}`;
+            replyOptions.onAgentRunStart(agentRunId);
+            if (attempts === 1) {
+              agentEventHandler?.({
+                runId: agentRunId, stream: 'error', ts: 1,
+                data: { status: 429, code: 'rate_limited', message: 'busy' },
+              });
+              return;
+            }
+            agentEventHandler?.({
+              runId: 'stale-attempt-1', stream: 'lifecycle', ts: 2, data: { phase: 'end' },
+            });
+            agentEventHandler?.({
+              runId: agentRunId, stream: 'assistant', ts: 3, data: { delta: 'recovered' },
+            });
+            agentEventHandler?.({
+              runId: agentRunId, stream: 'lifecycle', ts: 4, data: { phase: 'end' },
+            });
+          },
+        },
+        session: { resolveStorePath() { return '/tmp/openclaw-bcn-retry'; }, async recordInboundSession() { return undefined; } },
+      },
+    } as any);
+    initAgentEventsSubscription();
+
+    try {
+      await handleChatSend({
+        type: 'req', id: 'stale-retry-event', method: 'chat.send',
+        params: {
+          bcs_group_id: 'group-1', channel: { source: 'api' }, session_context: {},
+          message: { role: 'user', content: [{ type: 'text', text: 'hello' }], timestamp: Date.now() },
+        },
+      }, client as any, {
+        accountId: 'default', enabled: true, bcsUrl: 'ws://bcs', botId: 'bot-1', botName: 'Bot 1',
+        capabilities: { summary: '', domains: [], skills: [], scopes: [] },
+        heartbeatIntervalMs: 60000, reconnectIntervalMs: 5000, connectionTimeoutMs: 10000,
+      });
+
+      assert.equal(attempts, 2);
+      const chatEvents = events.filter(item => item.event === 'chat.event');
+      assert.deepEqual(chatEvents.map(item => item.payload.state), [ 'delta', 'final' ]);
+      assert.deepEqual(chatEvents.map(item => (item.payload.message as any).content[0].text), [ 'recovered', 'recovered' ]);
+      assert.equal(events.filter(item => item.event === 'agent').length, 3);
+    } finally {
+      cleanupAgentEventsSubscription();
+      abortAllStreams();
+    }
+  });
+
   it('stages a pure file message from HTTP and uses facts-first media when available', async () => {
     const mediaDir = await mkdtemp(join(tmpdir(), 'bcn-inbound-file-'));
     const savedPath = join(mediaDir, 'design.pdf');

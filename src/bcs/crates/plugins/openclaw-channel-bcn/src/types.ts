@@ -301,6 +301,10 @@ export interface ChatEventPayload {
   usage?: UsageInfo;
   stop_reason?: string;
   errorCode?: string;
+  errorKind?: string;
+  retryable?: boolean;
+  retryAfterMs?: number;
+  attempts?: number;
   /** Structured routing metadata (only on state=final). */
   routing?: ChatEventRouting;
 }
@@ -321,7 +325,15 @@ export interface BcsChannelConfig {
   dmPolicy?: string;
   allowFrom?: string[];
   sessionCleanup?: BcsSessionCleanupConfig;
+  agentRetry?: BcsAgentRetryConfig;
   accounts?: Record<string, BcsAccountRaw>;
+}
+
+export interface BcsAgentRetryConfig {
+  maxAttempts?: number;
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  maxElapsedMs?: number;
 }
 
 export interface BcsSessionCleanupConfig {

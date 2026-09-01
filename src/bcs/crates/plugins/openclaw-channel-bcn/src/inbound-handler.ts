@@ -29,6 +29,7 @@ import type {
   RouteSelectorWire,
   AgentEventPayload,
   GroupContext,
+  BcsAgentRetryConfig,
   ResolvedBcsAccount,
   SessionDeleteParams,
   TaskDispatchParams,
@@ -50,6 +51,12 @@ const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const FILE_DOWNLOAD_TIMEOUT_MS = 60_000;
 const FILE_READ_IDLE_TIMEOUT_MS = 15_000;
 const RUN_TERMINAL_TIMEOUT_MS = 15 * 60 * 1000;
+const DEFAULT_AGENT_RETRY: Required<BcsAgentRetryConfig> = {
+  maxAttempts: 3,
+  baseDelayMs: 1000,
+  maxDelayMs: 30000,
+  maxElapsedMs: 90000,
+};
 const INJECT_ASSISTANT_ONLY_FIELDS = [ 'api', 'provider', 'model', 'stopReason', 'usage' ];
 
 /** Extract sender name from [from:botName] prefix. Returns stripped text and sender name. */
@@ -201,11 +208,34 @@ type RunContext = {
   client: BcsWsClient;
   sessionKey?: string;
   agentRunId?: string;
+  attemptRequestRunId?: string;
+  attemptRunIds: Set<string>;
+  attempt: number;
+  startedAt: number;
+  retryConfig: Required<BcsAgentRetryConfig>;
+  attemptController?: AbortController;
+  retryTimer?: ReturnType<typeof setTimeout>;
+  resolveAttemptOutcome?: (outcome: AgentAttemptOutcome) => void;
   finalSent?: boolean;
   sawToolEvent: boolean;
   preparedAttachments?: PreparedAttachment[];
   terminalTimer?: ReturnType<typeof setTimeout>;
 };
+
+type OpenClawFailureKind = 'rate_limited' | 'unavailable' | 'timeout' | 'transport' | 'permanent' | 'unknown';
+
+export type OpenClawFailure = {
+  kind: OpenClawFailureKind;
+  code: string;
+  message: string;
+  retryable: boolean;
+  retryAfterMs?: number;
+};
+
+type AgentAttemptOutcome =
+  | { type: 'final' }
+  | { type: 'aborted' }
+  | { type: 'failure'; failure: OpenClawFailure };
 
 /** Run context for agent event routing: run_id -> context used for BCS event emission. */
 const runContexts = new Map<string, RunContext>();
@@ -498,11 +528,11 @@ function bindAgentRun(
     return false;
   }
   if (context.agentRunId && context.agentRunId !== agentRunId) {
-    log?.warn?.(`[BCS] Refusing to replace agent run_id=${context.agentRunId} for BCS run_id=${runId} with run_id=${agentRunId}`);
-    return false;
+    bcsRunIdByAgentRunId.delete(context.agentRunId);
   }
 
   context.agentRunId = agentRunId;
+  context.attemptRunIds.add(agentRunId);
   bcsRunIdByAgentRunId.set(agentRunId, runId);
   if (context.sessionKey) {
     activeRunIdForSession.set(context.sessionKey, runId);
@@ -526,13 +556,20 @@ function cleanupRunContext(
   if (context.terminalTimer) {
     clearTimeout(context.terminalTimer);
   }
+  if (context.retryTimer) {
+    clearTimeout(context.retryTimer);
+  }
+  context.attemptController?.abort();
+  context.resolveAttemptOutcome?.({ type: 'aborted' });
   activeStreams.delete(runId);
   runContexts.delete(runId);
   visibleReplyByRunId.delete(runId);
   pendingRouteByRunId.delete(runId);
 
-  if (context.agentRunId && bcsRunIdByAgentRunId.get(context.agentRunId) === runId) {
-    bcsRunIdByAgentRunId.delete(context.agentRunId);
+  for (const attemptRunId of context.attemptRunIds) {
+    if (bcsRunIdByAgentRunId.get(attemptRunId) === runId) {
+      bcsRunIdByAgentRunId.delete(attemptRunId);
+    }
   }
   if (context.sessionKey && activeRunIdForSession.get(context.sessionKey) === runId) {
     activeRunIdForSession.delete(context.sessionKey);
@@ -918,6 +955,8 @@ function buildChatEventPayload(
   text?: string,
   routeIntent?: PendingRouteIntent,
   errorCode?: string,
+  failure?: OpenClawFailure,
+  attempts?: number,
 ): ChatEventPayload {
   return {
     run_id: runId,
@@ -940,6 +979,13 @@ function buildChatEventPayload(
       } satisfies ChatEventRouting,
     } : {}),
     ...(errorCode ? { errorCode } : {}),
+    ...(failure ? {
+      errorKind: failure.kind,
+      errorCode: failure.code,
+      retryable: failure.retryable,
+      ...(failure.retryAfterMs !== undefined ? { retryAfterMs: failure.retryAfterMs } : {}),
+    } : {}),
+    ...(attempts !== undefined ? { attempts } : {}),
   };
 }
 
@@ -962,6 +1008,169 @@ function stringField(record: unknown, key: string): string | undefined {
   if (!record || typeof record !== 'object') return undefined;
   const value = (record as Record<string, unknown>)[key];
   return typeof value === 'string' ? value : undefined;
+}
+
+function numberField(record: unknown, key: string): number | undefined {
+  if (!record || typeof record !== 'object') return undefined;
+  const value = (record as Record<string, unknown>)[key];
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Number(value);
+  return undefined;
+}
+
+function booleanField(record: unknown, key: string): boolean | undefined {
+  if (!record || typeof record !== 'object') return undefined;
+  const value = (record as Record<string, unknown>)[key];
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+function failureFields(value: unknown): Record<string, unknown>[] {
+  const fields: Record<string, unknown>[] = [];
+  const pending = value && typeof value === 'object'
+    ? [ value as Record<string, unknown> ]
+    : [];
+  const seen = new Set<Record<string, unknown>>();
+  while (pending.length > 0 && fields.length < 16) {
+    const current = pending.shift()!;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    fields.push(current);
+    for (const key of [ 'error', 'cause', 'details', 'response', 'headers' ]) {
+      const nested = current[key];
+      if (nested && typeof nested === 'object') {
+        pending.push(nested as Record<string, unknown>);
+      }
+    }
+  }
+  return fields;
+}
+
+function normalizedFailureCode(fields: Record<string, unknown>[]): string | undefined {
+  for (const field of fields) {
+    const code = stringField(field, 'code')
+      ?? stringField(field, 'errorCode')
+      ?? stringField(field, 'error_code')
+      ?? stringField(field, 'type');
+    if (code?.trim()) return code.trim().toLowerCase();
+  }
+  return undefined;
+}
+
+function failureStatus(fields: Record<string, unknown>[]): number | undefined {
+  for (const field of fields) {
+    const status = numberField(field, 'status')
+      ?? numberField(field, 'statusCode')
+      ?? numberField(field, 'status_code')
+      ?? numberField(field, 'httpStatus');
+    if (status !== undefined) return status;
+  }
+  return undefined;
+}
+
+function failureRetryAfterMs(fields: Record<string, unknown>[]): number | undefined {
+  for (const field of fields) {
+    const milliseconds = numberField(field, 'retryAfterMs') ?? numberField(field, 'retry_after_ms');
+    if (milliseconds !== undefined) return Math.max(0, Math.floor(milliseconds));
+    const seconds = numberField(field, 'retryAfter')
+      ?? numberField(field, 'retry_after')
+      ?? numberField(field, 'retry-after');
+    if (seconds !== undefined) return Math.max(0, Math.floor(seconds * 1000));
+  }
+  return undefined;
+}
+
+function failureMessage(value: unknown, fields: Record<string, unknown>[]): string {
+  for (const field of fields) {
+    const message = stringField(field, 'message')
+      ?? stringField(field, 'errorMessage')
+      ?? stringField(field, 'error_message');
+    if (message?.trim()) return message.trim();
+  }
+  return value instanceof Error ? value.message : String(value ?? 'Unknown OpenClaw failure');
+}
+
+/** Translate OpenClaw/provider failures into the transport-neutral retry policy used by this adapter. */
+export function classifyOpenClawFailure(value: unknown): OpenClawFailure {
+  const fields = failureFields(value);
+  const status = failureStatus(fields);
+  const rawCode = normalizedFailureCode(fields);
+  const message = failureMessage(value, fields);
+  const fallbackStatus = status ?? (/\b429\b/.test(message) ? 429 : undefined);
+  const code = rawCode ?? (fallbackStatus !== undefined ? `http_${fallbackStatus}` : 'openclaw_unknown');
+  const explicitRetryable = fields
+    .map(field => booleanField(field, 'retryable'))
+    .find(retryable => retryable !== undefined);
+  const retryAfterMs = failureRetryAfterMs(fields);
+
+  const normalized = `${code} ${message}`.toLowerCase();
+  const permanent = [
+    'invalid_request', 'unauthorized', 'forbidden', 'not_found', 'context_length',
+    'insufficient_quota', 'billing', 'permission', 'authentication', 'invalid_api_key',
+  ].some(marker => normalized.includes(marker))
+    || (fallbackStatus !== undefined && [ 400, 401, 403, 404, 409, 422 ].includes(fallbackStatus));
+  const kind: OpenClawFailureKind = permanent
+    ? 'permanent'
+    : fallbackStatus === 429 || normalized.includes('rate_limit') || normalized.includes('rate limit')
+      ? 'rate_limited'
+      : fallbackStatus === 408 || fallbackStatus === 504 || normalized.includes('timeout') || normalized.includes('timed out')
+        ? 'timeout'
+        : fallbackStatus === 502 || fallbackStatus === 503 || normalized.includes('unavailable') || normalized.includes('overloaded')
+          ? 'unavailable'
+          : normalized.includes('econnreset') || normalized.includes('econnrefused') || normalized.includes('socket hang up')
+            ? 'transport'
+            : 'unknown';
+  const inferredRetryable = [ 'rate_limited', 'timeout', 'unavailable', 'transport' ].includes(kind);
+
+  return {
+    kind,
+    code,
+    message,
+    retryable: !permanent && (explicitRetryable ?? inferredRetryable),
+    ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+  };
+}
+
+function resolveAgentRetryConfig(cfg: Record<string, unknown>): Required<BcsAgentRetryConfig> {
+  const channel = (cfg as { channels?: { bcs?: { agentRetry?: BcsAgentRetryConfig } } }).channels?.bcs;
+  const configured = channel?.agentRetry ?? {};
+  const integer = (value: number | undefined, fallback: number, minimum: number, maximum: number) =>
+    (typeof value === 'number' && Number.isFinite(value)
+      ? Math.min(maximum, Math.max(minimum, Math.floor(value)))
+      : fallback);
+  const baseDelayMs = integer(configured.baseDelayMs, DEFAULT_AGENT_RETRY.baseDelayMs, 0, 60000);
+  return {
+    maxAttempts: integer(configured.maxAttempts, DEFAULT_AGENT_RETRY.maxAttempts, 1, 10),
+    baseDelayMs,
+    maxDelayMs: integer(configured.maxDelayMs, DEFAULT_AGENT_RETRY.maxDelayMs, baseDelayMs, 300000),
+    maxElapsedMs: integer(configured.maxElapsedMs, DEFAULT_AGENT_RETRY.maxElapsedMs, 1, 900000),
+  };
+}
+
+function retryDelayMs(context: RunContext, failure: OpenClawFailure): number {
+  const exponential = Math.min(
+    context.retryConfig.maxDelayMs,
+    context.retryConfig.baseDelayMs * (2 ** Math.max(0, context.attempt - 1)),
+  );
+  const jittered = exponential === 0 ? 0 : Math.floor(Math.random() * (exponential + 1));
+  return Math.max(jittered, failure.retryAfterMs ?? 0);
+}
+
+function waitForRetry(context: RunContext, delayMs: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const onAbort = () => {
+      if (context.retryTimer) clearTimeout(context.retryTimer);
+      context.retryTimer = undefined;
+      resolve(false);
+    };
+    context.retryTimer = setTimeout(() => {
+      context.retryTimer = undefined;
+      signal.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, delayMs);
+    context.retryTimer.unref?.();
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 function textFromUnknownContent(value: unknown): string | undefined {
@@ -1140,11 +1349,21 @@ function sendRunErrorOnce(
   log?: { warn: (...args: unknown[]) => void },
   detail?: string,
   errorCode?: string,
+  failure?: OpenClawFailure,
 ): boolean {
   const context = runContexts.get(runId);
   if (!context || context.finalSent) return false;
 
-  const errorPayload = buildChatEventPayload(runId, context.groupId, 'error', userMessage, undefined, errorCode);
+  const errorPayload = buildChatEventPayload(
+    runId,
+    context.groupId,
+    'error',
+    userMessage,
+    undefined,
+    errorCode,
+    failure,
+    context.attempt,
+  );
   context.client.sendEvent(
     'chat.event',
     errorPayload as unknown as Record<string, unknown>,
@@ -1240,13 +1459,23 @@ export async function handleChatSend(
   let preparedAttachments: PreparedAttachment[] = [];
 
   // Track run context for agent event routing
-  runContexts.set(runId, { groupId: bcsGroupId, client, sawToolEvent: false });
+  runContexts.set(runId, {
+    groupId: bcsGroupId,
+    client,
+    attemptRunIds: new Set(),
+    attempt: 0,
+    startedAt: Date.now(),
+    retryConfig: DEFAULT_AGENT_RETRY,
+    sawToolEvent: false,
+  });
   ensureVisibleReplyState(runId);
   armRunTerminalTimeout(runId, log);
 
   try {
     const rt = getBcsRuntime();
     const currentCfg = await rt.config.loadConfig();
+    const initializedContext = runContexts.get(runId);
+    if (initializedContext) initializedContext.retryConfig = resolveAgentRetryConfig(currentCfg);
     const preparedImages = await prepareImageAttachments({
       attachments: imageAttachments,
       abortSignal: abortController.signal,
@@ -1359,73 +1588,188 @@ export async function handleChatSend(
     const finalDeliveredParts: string[] = [];
     const blockDeliveredParts: string[] = [];
 
-    // Dispatch via SDK's buffered block dispatcher
-    await rt.channel.reply.dispatchReplyWithBufferedBlockDispatcher({
-      ctx: msgCtx,
-      cfg: currentCfg,
-      dispatcherOptions: {
-        deliver: async (
-          payload: { text?: string; body?: string },
-          info?: { kind?: string },
-        ) => {
-          if (abortController.signal.aborted) return;
-          const replyText = payload?.text ?? payload?.body ?? '';
-          const kind = info?.kind ?? 'final';
-
-          if (kind === 'block') {
-            if (!replyText.trim()) return;
-            blockDeliveredParts.push(replyText);
-            log?.info?.(`[BCS] buffered block deliver for run_id=${runId}, len=${replyText.length}`);
-            return;
-          }
-
-          finalDeliveredParts.push(replyText);
-          log?.info?.(`[BCS] deliver called (kind=${kind}, final part ${finalDeliveredParts.length}) for run_id=${runId}, len=${replyText.length}`);
-        },
-        onReplyStart: () => {
-          log?.info?.(`Agent reply started for run_id=${runId}`);
-        },
-      },
-      // Pass our runId so SDK uses it for agent events — enables runContexts lookup
-      replyOptions: {
-        runId,
-        abortSignal: abortController.signal,
-        disableBlockStreaming: false,
-        sourceReplyDeliveryMode: 'automatic',
-        onAgentRunStart: (agentRunId: string) => {
-          bindAgentRun(runId, agentRunId, log);
-        },
-      },
+    let detachHandler!: () => void;
+    const handlerDetached = new Promise<void>(resolve => {
+      detachHandler = resolve;
     });
+    const retrySupervisor = (async () => {
+      while (runContexts.has(runId) && !abortController.signal.aborted) {
+        const context = runContexts.get(runId)!;
+        context.attempt += 1;
+        context.sawToolEvent = false;
+        const attemptRunId = context.attempt === 1 ? runId : `${runId}:retry:${context.attempt}`;
+        const attemptController = new AbortController();
+        context.attemptController = attemptController;
+        context.agentRunId = undefined;
+        context.attemptRequestRunId = attemptRunId;
+        context.attemptRunIds.add(attemptRunId);
+        bcsRunIdByAgentRunId.set(attemptRunId, runId);
+        let observedOutcome: AgentAttemptOutcome | undefined;
+        let resolveOutcome!: (outcome: AgentAttemptOutcome) => void;
+        const outcomePromise = new Promise<AgentAttemptOutcome>(resolve => {
+          resolveOutcome = outcome => {
+            if (observedOutcome) return;
+            observedOutcome = outcome;
+            resolve(outcome);
+          };
+        });
+        context.resolveAttemptOutcome = resolveOutcome;
+        const abortAttempt = () => {
+          attemptController.abort();
+          resolveOutcome({ type: 'aborted' });
+        };
+        abortController.signal.addEventListener('abort', abortAttempt, { once: true });
 
-    const settledContext = runContexts.get(runId);
-    if (!settledContext) {
-      await cleanupRunContext(runId, log);
-      log?.info?.(`[BCS] Dispatcher settled after terminal lifecycle for run_id=${runId}`);
-      return;
-    }
-    if (abortController.signal.aborted) {
-      await cleanupRunContext(runId, log);
-      return;
-    }
+        finalDeliveredParts.length = 0;
+        blockDeliveredParts.length = 0;
+        let dispatcherFailure: OpenClawFailure | undefined;
+        try {
+          await rt.channel.reply.dispatchReplyWithBufferedBlockDispatcher({
+            ctx: msgCtx,
+            cfg: currentCfg,
+            dispatcherOptions: {
+              deliver: async (
+                payload: { text?: string; body?: string },
+                info?: { kind?: string },
+              ) => {
+                if (attemptController.signal.aborted) return;
+                const replyText = payload?.text ?? payload?.body ?? '';
+                const kind = info?.kind ?? 'final';
 
-    const combinedFinalText = combineDeliveredReplyParts(finalDeliveredParts);
-    if (!settledContext.agentRunId && combinedFinalText) {
-      sendFinalVisibleReplyOnce(runId, log, {
-        source: 'dispatcher_non_agent',
-        deliveredText: combinedFinalText,
-        allowDeliveredTextFallback: true,
-        finalDeliveredPartsCount: finalDeliveredParts.length,
+                if (kind === 'block') {
+                  if (!replyText.trim()) return;
+                  blockDeliveredParts.push(replyText);
+                  log?.info?.(`[BCS] buffered block deliver for run_id=${runId}, attempt=${context.attempt}, len=${replyText.length}`);
+                  return;
+                }
+
+                finalDeliveredParts.push(replyText);
+                log?.info?.(`[BCS] deliver called (kind=${kind}, final part ${finalDeliveredParts.length}) for run_id=${runId}, attempt=${context.attempt}, len=${replyText.length}`);
+              },
+              onReplyStart: () => {
+                log?.info?.(`Agent reply started for run_id=${runId}, attempt=${context.attempt}`);
+              },
+            },
+            replyOptions: {
+              runId: attemptRunId,
+              abortSignal: attemptController.signal,
+              disableBlockStreaming: false,
+              sourceReplyDeliveryMode: 'automatic',
+              onAgentRunStart: (agentRunId: string) => {
+                const activeContext = runContexts.get(runId);
+                if (
+                  attemptController.signal.aborted
+                  || activeContext?.attemptRequestRunId !== attemptRunId
+                ) {
+                  log?.warn?.(`[BCS] Ignoring stale agent start for run_id=${runId}, attempt_run_id=${attemptRunId}, agent_run_id=${agentRunId}`);
+                  return;
+                }
+                bindAgentRun(runId, agentRunId, log);
+              },
+            },
+          });
+        } catch (error) {
+          if (!abortController.signal.aborted && !observedOutcome) {
+            dispatcherFailure = classifyOpenClawFailure(error);
+          }
+        } finally {
+          abortController.signal.removeEventListener('abort', abortAttempt);
+        }
+
+        const settledContext = runContexts.get(runId);
+        if (!settledContext || abortController.signal.aborted) {
+          await cleanupRunContext(runId, log);
+          return;
+        }
+
+        const combinedFinalText = combineDeliveredReplyParts(finalDeliveredParts);
+        if (!dispatcherFailure && !observedOutcome && !settledContext.agentRunId && combinedFinalText) {
+          sendFinalVisibleReplyOnce(runId, log, {
+            source: 'dispatcher_non_agent',
+            deliveredText: combinedFinalText,
+            allowDeliveredTextFallback: true,
+            finalDeliveredPartsCount: finalDeliveredParts.length,
+          });
+          await cleanupRunContext(runId, log);
+          return;
+        }
+
+        if (!dispatcherFailure && !observedOutcome) {
+          log?.info?.(
+            settledContext.agentRunId
+              ? `[BCS] Dispatcher settled for run_id=${runId}; supervising terminal lifecycle from agent run_id=${settledContext.agentRunId} in background`
+              : `[BCS] Dispatcher settled without an agent start for run_id=${runId}; supervising a queued agent run in background`,
+          );
+          // Preserve the existing chat.send behavior: once OpenClaw accepts or queues
+          // the run, return from the request handler while this closure retains the
+          // attempt inputs needed to supervise lifecycle failures and safe retries.
+          detachHandler();
+          observedOutcome = await outcomePromise;
+        }
+
+        if (observedOutcome?.type === 'final' || settledContext.finalSent) {
+          await cleanupRunContext(runId, log);
+          return;
+        }
+        if (observedOutcome?.type === 'aborted') {
+          await cleanupRunContext(runId, log);
+          return;
+        }
+
+        const failure = observedOutcome?.type === 'failure' ? observedOutcome.failure : dispatcherFailure;
+        if (!failure) {
+          await cleanupRunContext(runId, log);
+          return;
+        }
+        const visibleState = visibleReplyByRunId.get(runId);
+        const safeToRetry = failure.retryable
+        && !visibleState?.sawAssistantText
+        && !settledContext.sawToolEvent
+        && settledContext.attempt < settledContext.retryConfig.maxAttempts;
+        const delayMs = safeToRetry ? retryDelayMs(settledContext, failure) : 0;
+        const elapsedAfterDelay = Date.now() - settledContext.startedAt + delayMs;
+        if (!safeToRetry || elapsedAfterDelay > settledContext.retryConfig.maxElapsedMs) {
+          sendRunErrorOnce(
+            runId,
+            failure.kind === 'rate_limited'
+              ? 'The agent is temporarily rate limited. Please try again later.'
+              : 'Agent run failed before completing a reply.',
+            log,
+            `OpenClaw failure after ${settledContext.attempt} attempt(s): ${failure.message}`,
+            failure.code,
+            failure,
+          );
+          await cleanupRunContext(runId, log);
+          return;
+        }
+
+        attemptController.abort();
+        log?.warn?.(
+          `[BCS] Retrying recoverable OpenClaw failure for run_id=${runId}, attempt=${settledContext.attempt}, next_attempt=${settledContext.attempt + 1}, kind=${failure.kind}, delay_ms=${delayMs}`,
+        );
+        if (!await waitForRetry(settledContext, delayMs, abortController.signal)) {
+          await cleanupRunContext(runId, log);
+          return;
+        }
+      }
+    })();
+
+    const completion = retrySupervisor.then(() => 'completed' as const);
+    const disposition = await Promise.race([
+      completion,
+      handlerDetached.then(() => 'detached' as const),
+    ]);
+    if (disposition === 'detached') {
+      void retrySupervisor.catch(async err => {
+        log?.error?.(`Error supervising OpenClaw retries for run_id=${runId}: ${err instanceof Error ? err.message : String(err)}`);
+        if (runContexts.has(runId) && !runContexts.get(runId)?.finalSent) {
+          sendRunErrorOnce(runId, 'An error occurred while processing your message.', log, 'retry supervisor failure');
+        }
+        await cleanupRunContext(runId, log);
       });
-      await cleanupRunContext(runId, log);
       return;
     }
-
-    log?.info?.(
-      settledContext.agentRunId
-        ? `[BCS] Dispatcher settled for run_id=${runId}; waiting for terminal lifecycle from agent run_id=${settledContext.agentRunId}`
-        : `[BCS] Dispatcher settled without an agent start for run_id=${runId}; retaining context for a queued agent run (block deliver parts=${blockDeliveredParts.length}, final deliver parts=${finalDeliveredParts.length})`,
-    );
+    await retrySupervisor;
   } catch (err: any) {
     const imageError = err instanceof InboundImageError ? err : undefined;
     const fileError = err instanceof InboundFileError ? err : undefined;
@@ -2494,15 +2838,28 @@ export function initAgentEventsSubscription(log?: {
     const resolvedRunId = runContexts.has(evt.runId)
       ? evt.runId
       : bcsRunIdByAgentRunId.get(evt.runId);
-    if (resolvedRunId && evt.runId === resolvedRunId) {
+    let context = resolvedRunId ? runContexts.get(resolvedRunId) : undefined;
+    if (
+      resolvedRunId
+      && context
+      && evt.runId === resolvedRunId
+      && context.attemptRequestRunId === evt.runId
+      && !context.agentRunId
+    ) {
       bindAgentRun(resolvedRunId, evt.runId, log);
+      context = runContexts.get(resolvedRunId);
     }
-    const context = resolvedRunId ? runContexts.get(resolvedRunId) : undefined;
 
     if (!resolvedRunId || !context) {
       // This event is not for a BCS-managed run, skip it
       log?.warn?.(`[BCS] No run context for runId=${evt.runId}, skipping`);
       return true; // Indicate event was handled (skipped)
+    }
+
+    const activeAgentRunId = context.agentRunId ?? context.attemptRequestRunId;
+    if (activeAgentRunId && evt.runId !== activeAgentRunId) {
+      log?.warn?.(`[BCS] Ignoring stale agent event for runId=${evt.runId}; active=${activeAgentRunId}, bcs_run_id=${resolvedRunId}`);
+      return true;
     }
 
     if (context.sessionKey && evt.sessionKey && context.sessionKey !== evt.sessionKey) {
@@ -2526,13 +2883,10 @@ export function initAgentEventsSubscription(log?: {
 
       if (terminalOutcome === 'final') {
         sendFinalVisibleReplyOnce(resolvedRunId, log, { source: 'agent_lifecycle' });
-      } else if (terminalOutcome === 'error') {
-        sendRunErrorOnce(
-          resolvedRunId,
-          'Agent run failed before completing a reply.',
-          log,
-          `agent lifecycle ${stringField(evt.data, 'phase') ?? 'error'}`,
-        );
+      } else if (terminalOutcome === 'error' || evt.stream === 'error') {
+        const failure = classifyOpenClawFailure(evt.data);
+        context.attemptController?.abort();
+        context.resolveAttemptOutcome?.({ type: 'failure', failure });
       }
     }
 
@@ -2552,7 +2906,8 @@ export function initAgentEventsSubscription(log?: {
     log?.info?.(
       `[BCS] Forwarded agent event: runId=${evt.runId}, stream=${evt.stream}, groupId=${groupId}`,
     );
-    if (terminalOutcome) {
+    if (terminalOutcome === 'final') {
+      context.resolveAttemptOutcome?.({ type: 'final' });
       void cleanupRunContext(resolvedRunId, log);
     }
     return true; // Indicate event was handled
