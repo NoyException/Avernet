@@ -91,3 +91,8 @@ the token after the operation. No fabricated Gateway principal, LLM I/O,
 join barrier, automatic delivery or long-lived observer lease. Snapshot identity
 binds environment, target Bot, policy, algorithm and B. Tests: bot_brief.rs and
 bot_brief_authorization.rs.
+
+Selected Bot snapshots now bind BOT_BRIEF_PROTOCOL (matter-handover-v1) into
+the derived key and reject mismatching Worker results. Not-started responses
+report the selected protocol without reading a legacy result. No source-policy,
+visibility, pagination or observation-lease change.

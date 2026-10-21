@@ -54,4 +54,4 @@ SQLite 保存 sources、evidence、views 及进度，均按宿主生成的 view_
 不要手工更改已持久化来源或同时启动多个 Worker 进程共享一个数据库。
 
 Bot 摘要的状态整合与按序多消息对照探针见 [实验说明](../../docs/specs/2026-10-20-bcs-minutes-integration/bot-brief-state-evaluation.md)。
-候选仅用于评估，默认提示词与单消息输入未变。
+该页仅为旧四栏目实验；当前新快照默认已改为 [按事项组织](../../docs/specs/2026-10-20-bcs-minutes-integration/bot-brief-matters.md)，仍为单次模型调用。

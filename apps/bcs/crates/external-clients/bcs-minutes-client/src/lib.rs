@@ -30,7 +30,7 @@ impl HttpMinutesWorker {
 impl MinutesWorkerPort for HttpMinutesWorker {
     async fn prepare_brief(&self, key: &str, bot: &str, cutoff: i64) -> Result<(), ApplicationError> {
         let response = self.client.post(self.base.join("brief").map_err(|_| Self::error())?)
-            .bearer_auth(&self.token).json(&serde_json::json!({"view_key":key,"bot_id":bot,"cutoff_seq":cutoff}))
+            .bearer_auth(&self.token).json(&serde_json::json!({"view_key":key,"bot_id":bot,"cutoff_seq":cutoff,"protocol":bcs_service_api::application::v1::BOT_BRIEF_PROTOCOL}))
             .send().await.map_err(|_| Self::error())?;
         if !response.status().is_success() { return Err(Self::error()); }
         Ok(())

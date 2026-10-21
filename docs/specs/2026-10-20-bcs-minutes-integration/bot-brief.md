@@ -2,6 +2,8 @@
 
 日期：2026-10-21。与用户实时纪要共用可选 Worker，但任务和结果隔离。
 
+**当前新快照默认已改为按事项组织，详见 [事项协议](bot-brief-matters.md)。** Worker 仍兼容存量四栏目结果；当前 BCS 接口只选择新协议，不新增旧协议选择器。
+
 ## 实际行为
 
 ```mermaid
@@ -9,7 +11,7 @@ flowchart LR
     A[Bot 原生凭证 / Gateway 人类身份] --> B[BCS 验证身份、成员及目标 Bot 权限]
     B --> C[按目标 Bot 历史可见性固定截止点 B]
     C --> D[Worker 按权限 lane 提取 Evidence]
-    D --> E[handover-v1 一次生成四栏目摘要]
+    D --> E[按事项一次生成交接摘要]
     E --> F[BCS 再授权后返回私有结果]
 ```
 
@@ -49,7 +51,7 @@ Actor header 只是现有认证流程中的选择器，不能替代凭证。接�
 - 快照键绑定环境、目标 Bot、权限策略、算法和 B；准备与读取均重新授权，策略变化时旧结果不可读。
 - 只把来源序号不超过 B 的可见内容送入 Worker；扫描缺口与合法空 Evidence 都能完成快照。
 - Focus5 按权限 lane 提取；来源顺序完成后，按 source_seq 整理 S1…依据。
-- 保留实验中选定的 handover-v1 提示词；输出 `overview`、`decisions_constraints`、`results`、`open_items` 四数组，项为 text/refs。
+- 当前输出 `matters` 数组，每项为 subject、summary(text/refs)、remaining(text/refs)；旧四栏目 handover-v1 保留兼容。
 - refs 必须非空、有效且不重复；返回 Markdown 和 S 引用到原始事件 ID 的映射。协议合法不代表语义一定正确。
 - 当前输入没有 Fact/Relation 归并，也没有角色相关性排序；role_description 为空、relations 为空。不是实验完整检索路径的冒充复现。
 
@@ -88,4 +90,4 @@ Worker SQLite 追加独立 brief_jobs 表，保留不可变 Bot/B 绑定及结�
 架构全量 gate 的既有脚本/rg 环境问题、MySQL 全链路和自动入群投递验收均未解决。
 真实服务联调结果另记 [validation.md](validation.md)，与合成模型探针分开报告。
 
-状态整合与单/多消息的后续真实模型对照见 [当前状态与消息时序](bot-brief-state-evaluation.md)。目前未晋升候选，不改变默认提示词。
+状态整合与单/多消息的后续真实模型对照见 [当前状态与消息时序](bot-brief-state-evaluation.md)。该轮仅针对四栏目提示词/消息组织，未晋升；后续按事项协议的选择另见 [事项版](bot-brief-matters.md)。

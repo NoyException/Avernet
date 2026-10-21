@@ -1,9 +1,10 @@
-"""Fixed-B target-authorized Evidence -> handover-v1. No writer or semantic repair."""
+"""Fixed-B target-authorized Evidence -> version-bound handover. No writer or semantic repair."""
 import json
 from pathlib import Path
 from .model import retry
 from .prompts import Message
 from .store import encode
+from . import brief_matters
 
 SYSTEM = Path(__file__).with_name('brief_system.txt').read_text()
 SECTIONS = ('overview', 'decisions_constraints', 'results', 'open_items')
@@ -19,16 +20,19 @@ def validate_key(key):
 def prepare(store, value):
     key, bot, cutoff = (value[k] for k in ('view_key', 'bot_id', 'cutoff_seq'))
     validate_key(key)
+    protocol = value.get('protocol', 'handover-v1')
+    if protocol not in ('handover-v1', brief_matters.PROTOCOL):
+        raise ValueError('Unknown brief protocol')
     if not isinstance(bot, str) or not bot or len(bot) > 256 or type(cutoff) is not int or cutoff < 0:
         raise ValueError('Invalid brief binding')
     with store.lock, store.db:
-        old = store.db.execute('SELECT bot_id,cutoff_seq FROM brief_jobs WHERE view_key=?', (key,)).fetchone()
+        old = store.db.execute('SELECT bot_id,cutoff_seq,protocol FROM brief_jobs WHERE view_key=?', (key,)).fetchone()
         # Existing human-minutes keys must never be converted to a Bot job.
-        if old and (old['bot_id'] != bot or old['cutoff_seq'] != cutoff):
+        if old and (old['bot_id'] != bot or old['cutoff_seq'] != cutoff or old['protocol'] != protocol):
             raise ValueError('Brief binding changed')
         if not old and store.row(key):
             raise ValueError('View already belongs to another purpose')
-        store.db.execute('INSERT OR IGNORE INTO brief_jobs(view_key,bot_id,cutoff_seq) VALUES(?,?,?)', (key, bot, cutoff))
+        store.db.execute('INSERT OR IGNORE INTO brief_jobs(view_key,bot_id,cutoff_seq,protocol) VALUES(?,?,?,?)', (key, bot, cutoff, protocol))
 
 
 def read(store, key):
@@ -36,13 +40,16 @@ def read(store, key):
     with store.lock:
         job = store.db.execute('SELECT * FROM brief_jobs WHERE view_key=?', (key,)).fetchone()
         if not job:
-            return dict(bot_id='', cutoff_seq=0, status='not_started', sections={k: [] for k in SECTIONS},
+            return dict(bot_id='', cutoff_seq=0, status='not_started', protocol='handover-v1', matters=[], sections={k: [] for k in SECTIONS},
                         markdown='', evidence_count=0, references={})
         if job['result']:
-            return json.loads(job['result'])
+            result = json.loads(job['result'])
+            result.setdefault('protocol', job['protocol'])
+            result.setdefault('matters', [])
+            return result
         row = store.row(key)
         status = row['status'] if row and row['status'].startswith('failed') else 'pending'
-        return dict(bot_id=job['bot_id'], cutoff_seq=job['cutoff_seq'], status=status,
+        return dict(bot_id=job['bot_id'], cutoff_seq=job['cutoff_seq'], status=status, protocol=job['protocol'], matters=[],
                     sections={k: [] for k in SECTIONS}, markdown='', evidence_count=0, references={})
 
 
@@ -119,18 +126,27 @@ def step(runtime, key, job):
         if len(sources) > 2000:
             raise ValueError('Brief source budget exceeded')
         messages, refs = build_messages(row['session_id'], job['bot_id'], job['cutoff_seq'], evidence, sources)
+        if job['protocol'] == brief_matters.PROTOCOL:
+            messages[0] = Message('system', brief_matters.SYSTEM)
         if len(encode([dict(role=m.role, content=m.content) for m in messages]).encode()) > 49152:
             # Explicit failure, not silent truncation of possibly important history.
             raise ValueError('Brief input budget exceeded')
-        sections = retry(runtime.model, messages, lambda s: parse_reply(s, set(refs)), **runtime.retry_args) if evidence else {k: [] for k in SECTIONS}
-        lines = [NOTICE, '']
-        for section, title in zip(SECTIONS, TITLES):
-            if sections[section]:
-                lines += ['## ' + title, '']
-                lines += ['- ' + item['text'] + ' [' + ', '.join(item['refs']) + ']' for item in sections[section]]
-                lines += ['']
-        result = dict(bot_id=job['bot_id'], cutoff_seq=job['cutoff_seq'], status='ready', sections=sections,
-                      markdown='\n'.join(lines).rstrip(), evidence_count=len(evidence), references=refs)
+        if job['protocol'] == brief_matters.PROTOCOL:
+            matters = retry(runtime.model, messages, lambda s: brief_matters.parse_reply(s, set(refs)), **runtime.retry_args) if evidence else []
+            sections = {k: [] for k in SECTIONS}
+            markdown = (NOTICE + '\n\n' + brief_matters.render(matters)).rstrip()
+        else:
+            matters = []
+            sections = retry(runtime.model, messages, lambda s: parse_reply(s, set(refs)), **runtime.retry_args) if evidence else {k: [] for k in SECTIONS}
+            lines = [NOTICE, '']
+            for section, title in zip(SECTIONS, TITLES):
+                if sections[section]:
+                    lines += ['## ' + title, '']
+                    lines += ['- ' + item['text'] + ' [' + ', '.join(item['refs']) + ']' for item in sections[section]]
+                    lines += ['']
+            markdown = '\n'.join(lines).rstrip()
+        result = dict(bot_id=job['bot_id'], cutoff_seq=job['cutoff_seq'], status='ready', protocol=job['protocol'],
+                      sections=sections, matters=matters, markdown=markdown, evidence_count=len(evidence), references=refs)
         with store.lock, store.db:
             store.db.execute('UPDATE brief_jobs SET result=? WHERE view_key=?', (encode(result), key))
             store.db.execute("UPDATE views SET extracted=observed,rendered=observed,status='complete' WHERE view_key=?", (key,))

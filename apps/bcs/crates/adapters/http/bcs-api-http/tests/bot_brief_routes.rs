@@ -22,7 +22,8 @@ impl SelfBotBriefService for Brief {
         if q.credential!="test-bot" {return Err(ApplicationError::Unauthenticated);}
         if q.actor_id.as_deref().is_some_and(|v|v!="bot-a") {return Err(ApplicationError::forbidden("Wrong actor"));}
         assert_eq!(q.session_id,"g:s");
-        Ok(BotBrief {bot_id:"bot-a".into(),cutoff_seq:cutoff,status:"pending".into(),..Default::default()})
+        Ok(BotBrief {bot_id:"bot-a".into(),cutoff_seq:cutoff,status:"ready".into(),protocol:BOT_BRIEF_PROTOCOL.into(),
+            matters:vec![BriefMatter {subject:"测试与放行".into(),summary:BriefItem {text:"测试通过".into(),refs:vec!["S1".into()]},remaining:vec![]}],..Default::default()})
     }
 }
 fn app()->axum::Router {
@@ -35,6 +36,8 @@ async fn prepare_and_read_use_native_identity_without_gateway_principal() {
         let response=app().oneshot(req).await.unwrap();assert_eq!(response.status(),StatusCode::OK);
         assert_eq!(response.headers()["cache-control"],"no-store");
         let body=response_json(response).await;assert_eq!(body["data"]["bot_id"],"bot-a");assert_eq!(body["data"]["cutoff_seq"],7);
+        assert_eq!(body["data"]["protocol"],BOT_BRIEF_PROTOCOL);
+        assert_eq!(body["data"]["matters"][0]["subject"],"测试与放行");
     }
 }
 #[tokio::test]
