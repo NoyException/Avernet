@@ -116,3 +116,11 @@ derives authentication mode from the Provider configuration and validates the
 parent/slug split. No separate request slug or expected auth mode is consumed.
 Gateway Principal checks retain the signed Bot UUID and reject a mismatching
 Actor; bootstrap additionally injects current persisted-state validation.
+
+## Optional minutes routes
+
+GET/POST /openapi/v1/collaboration/sessions/{sid}/minutes use the injected
+SessionMinutesService: GET reads, POST explicitly enables/renews observation.
+Both retain the Gateway Principal boundary and application-owned view selection.
+Responses are no-store. Disabled composition returns minutes_disabled; the adapter
+does not contact a Worker, query history or decide visibility itself.

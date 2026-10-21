@@ -14,6 +14,8 @@ mod file;
 mod authorization;
 mod participant;
 mod message;
+mod minutes;
+pub use minutes::SessionMinutesServiceImpl;
 
 pub use connection::GroupSessionConnectionServiceImpl;
 pub use file::SessionFileApplicationServiceImpl;

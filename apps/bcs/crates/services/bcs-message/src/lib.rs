@@ -3,6 +3,8 @@
 //! Implements `GroupMessageHistoryService` with cutoff-based routing:
 //! new groups (created_at >= cutoff) → `MessageRepoPort`, old groups → fallback.
 
+mod minutes;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -359,6 +361,11 @@ use projection::*;
 
 #[async_trait]
 impl GroupMessageHistoryService for MessageService {
+    async fn minutes_sources(&self, cmd: SessionHistoryCommand, after: i64)
+        -> Result<bcs_service_api::application::v1::MinutesSourcePage, GroupUseCaseError> {
+        self.read_minutes_sources(cmd, after).await
+    }
+
     async fn get_history(
         &self,
         cmd: GroupHistoryCommand,

@@ -1,0 +1,28 @@
+/* Reuse document typography; restore list markers removed by Tailwind preflight.
+ * Keep these overrides local to minutes rather than changing other Markdown views. */
+.minutes-markdown {
+  overflow-wrap: anywhere;
+}
+.minutes-markdown ul {
+  list-style-type: disc;
+}
+.minutes-markdown ol {
+  list-style-type: decimal;
+}
+.minutes-markdown ul ul {
+  list-style-type: circle;
+}
+.minutes-markdown ul ul ul {
+  list-style-type: square;
+}
+.minutes-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The shared card-table rule removes the last row's border in both thead and
+ * tbody. Keep the header/body separator, including single-row tables. */
+.minutes-markdown thead tr:last-child th {
+  border-bottom: 1px solid hsl(var(--border));
+}

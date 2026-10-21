@@ -70,3 +70,13 @@ authorization or token policy.
 
 - `cargo test --package bcs-app-session --manifest-path src/bcs/Cargo.toml`
 - `cargo check --package bcs-app-session --all-targets --manifest-path src/bcs/Cargo.toml`
+
+## Optional online minutes
+
+SessionMinutesServiceImpl consumes the authorized SessionMessageService source
+projection and MinutesWorkerPort. It manages at most 16 process-local, renewable
+30-minute observation leases. Reads reauthorize before/after obtaining stored
+Markdown; periodic ingest rechecks policy before supplying sources. No LLM I/O,
+HTTP types or concrete Worker clients here. Tokio timers run outside locks.
+BCS restart requires explicit lease renewal; Worker checkpoints survive separately.
+Tests include online_minutes.rs and the existing Session authorization contracts.

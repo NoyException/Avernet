@@ -61,6 +61,12 @@ pub struct SessionHistoryResult {
 /// Group message-history application service.
 #[async_trait]
 pub trait GroupMessageHistoryService: Send + Sync {
+    /// Internal read after Session authorization. No legacy transcript fallback.
+    async fn minutes_sources(&self, _cmd: SessionHistoryCommand, _after: i64)
+        -> Result<super::v1::MinutesSourcePage, GroupUseCaseError> {
+        Err(GroupUseCaseError::Forbidden("Minutes require canonical persisted Session history".into()))
+    }
+
     async fn get_history(
         &self,
         cmd: GroupHistoryCommand,

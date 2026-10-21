@@ -488,3 +488,22 @@ and Direct A2A. ChatRun ports expose nullable delivery/source IDs, durable manag
 checkpoint CAS and cursor recovery pages capped at eight records. DeliveryLookup
 supports an eight-ID recovery batch. Async acceptance may include a safe queue
 summary; HTTP version negotiation remains the adapter's responsibility.
+
+## Online Chat minutes contracts
+
+application::v1::minutes declares SessionMinutesService, MinutesWorkerPort, source
+pages and two-region snapshots. The authorized SessionMessageService projection
+selects the view; GroupMessageHistoryService handles canonical visibility policy;
+MessageRepoPort supplies an internal bounded ASC source scan. after=-1 on the
+application source projection requests policy metadata without message bodies.
+No transport/framework or concrete Worker dependency crosses these contracts.
+
+
+Online minutes source semantics now cover canonical Chat/MW and persisted
+StateMachine, including one-shot messages inside Chat/MW. No DTO/wire shape,
+Plugin API, database schema or routing change. Session authorization and the
+worker contract are unchanged; source-policy v2 creates fresh derived view keys
+so prior Chat-only checkpoints cannot silently skip newly supported sources.
+Consumer tests: bcs-message minutes; application tests: bcs-app-session
+online_minutes. Detailed accepted source policy and costs are in
+`docs/specs/2026-10-20-bcs-minutes-integration/collaboration-support.md`.

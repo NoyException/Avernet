@@ -10,6 +10,7 @@ import {
   Bot,
   ChevronRight,
   FolderOpen,
+  FileText,
   History,
   Monitor,
   Settings2,
@@ -23,7 +24,7 @@ import { GroupAvatarStack } from './GroupSidebar/GroupItem';
 import { GroupSessionIdPill } from './GroupSessionIdPill';
 import { SharePopover } from './ManagePanel/SharePopover';
 
-export type GroupPanelKind = 'none' | 'members' | 'manage' | 'sessionManage' | 'resources' | 'history';
+export type GroupPanelKind = 'none' | 'members' | 'manage' | 'sessionManage' | 'resources' | 'history' | 'minutes';
 
 const CONNECTION_COPY = {
   connected: { label: '已连接', tone: 'success' },
@@ -239,6 +240,11 @@ export function GroupHeader({
                 active={activePanel === 'history'}
                 onClick={() => onTogglePanel(activePanel === 'history' ? 'none' : 'history')}
               />
+            ) : null}
+            {selectedSession ? (
+              <HeaderIcon label={activePanel === 'minutes' ? '关闭实时纪要' : '实时纪要'}
+                icon={<FileText className="size-4" aria-hidden />} active={activePanel === 'minutes'}
+                onClick={() => onTogglePanel(activePanel === 'minutes' ? 'none' : 'minutes')} />
             ) : null}
             {selectedSession ? (
               <HeaderIcon

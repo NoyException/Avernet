@@ -18,6 +18,7 @@ pub trait PrincipalVerificationState: Clone + Send + Sync + 'static {
 
 #[derive(Clone)]
 pub struct ApiState {
+    pub minutes_service: Option<Arc<dyn bcs_service_api::application::v1::SessionMinutesService>>,
     pub bot_self_service: Option<Arc<dyn bcs_service_api::application::v1::BotSelfService>>,
     pub auth_service: Option<Arc<dyn ApplicationAuthService>>,
     pub auth_public_base_url: String,
@@ -55,6 +56,7 @@ impl ApiState {
         principal_verifier: Arc<dyn PrincipalVerifier>,
     ) -> Self {
         Self {
+            minutes_service: None,
             bot_self_service: None,
             auth_service: None,
             auth_public_base_url: "http://127.0.0.1/openapi/v1/auth".to_string(),
@@ -80,6 +82,10 @@ impl ApiState {
             manifest_env: "local".to_string(),
             principal_verifier,
         }
+    }
+
+    pub fn with_minutes_service(mut self, service: Arc<dyn bcs_service_api::application::v1::SessionMinutesService>) -> Self {
+        self.minutes_service = Some(service); self
     }
 
     pub fn with_auth_service(

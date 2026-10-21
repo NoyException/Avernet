@@ -41,6 +41,13 @@ pub enum MessageRepoError {
 /// Message history persistence port.
 #[async_trait]
 pub trait MessageRepoPort: Send + Sync + 'static {
+    /// Internal bounded canonical scan, including rows later skipped by policy.
+    /// ASC session_seq, after < seq <= through; environment is store-owned.
+    async fn scan_minutes_sources(&self, _session: &str, _after: i64, _through: i64, _limit: u32)
+        -> Result<Vec<PersistedMessage>, MessageRepoError> {
+        Err(MessageRepoError::StorageError("minutes source scan unavailable".into()))
+    }
+
     /// Resolve the ordinary Chat join window in physical sequence positions.
     /// Supplemental StateMachine projections do not consume a slot; missing
     /// legacy positions still do. The anchor is fixed before paging starts.

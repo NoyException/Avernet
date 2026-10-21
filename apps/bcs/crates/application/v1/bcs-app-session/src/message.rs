@@ -2,6 +2,27 @@ use super::*;
 
 #[async_trait]
 impl SessionMessageService for SessionServiceImpl {
+    async fn minutes_sources(&self, query: bcs_service_api::application::v1::ReadSessionMinutes, after: i64)
+        -> Result<bcs_service_api::application::v1::MinutesSourcePage, ApplicationError> {
+        use sha2::{Digest, Sha256};
+        let user = require_authenticated_user(&query.caller)?;
+        let actor = self.resolve_view_actor(&query.caller, query.view_bot_id.as_deref()).await?;
+        let session = self.load_session(&query.session_id).await?;
+        if !session.participants.iter().any(|p| p.bot_uuid == actor) {
+            return Err(ApplicationError::forbidden("View actor is not a Session participant"));
+        }
+        let mut page = self.history.minutes_sources(SessionHistoryCommand {
+            caller: CallerContext::Human(HumanActor { actor_id: format!("human_{}", user.id), staff_no: user.id.clone() }),
+            group_id: session.group_id, session_id: query.session_id,
+            session_participants: session.participants, view_bot_id: Some(actor.clone()),
+            limit: 20, before: None,
+        }, after).await.map_err(map_group_use_case_error)?;
+        page.view_key = format!("{:x}", Sha256::digest(serde_json::json!([
+            self.config.relation_env, user.id, actor, page.view_key, "focus5-full-example-n12-collaboration-v2"
+        ]).to_string().as_bytes()));
+        Ok(page)
+    }
+
     async fn list(
         &self,
         query: ListSessionMessages,

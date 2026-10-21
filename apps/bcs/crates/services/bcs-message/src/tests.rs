@@ -586,3 +586,6 @@ mod history;
 mod fallback;
 mod visibility;
 mod loop_output;
+
+#[path = "tests/minutes.rs"]
+mod minutes;

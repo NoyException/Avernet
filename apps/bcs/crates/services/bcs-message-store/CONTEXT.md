@@ -147,3 +147,11 @@ bcs_group_sessions. Batches cannot mix the two sequence sources. Memory composit
 shares `bcs-session-store::registry::MemorySessionRegistry` with the Session writer;
 this concrete store dependency is limited to atomic in-memory transaction composition.
 Delivery recovery supports at most eight IDs in a single lookup.
+
+## Minutes source scan
+
+MessageRepoPort::scan_minutes_sources reads at most 100 canonical rows in ascending
+session_seq within an exclusive lower/inclusive upper range, before application
+visibility filtering. SQL always binds env/session; Memory retains sequence order.
+get_current_seq is environment-scoped as well. No LLM or new schema. Memory/SQLite
+conformance covers equal timestamps, range limits, session/env isolation and head.

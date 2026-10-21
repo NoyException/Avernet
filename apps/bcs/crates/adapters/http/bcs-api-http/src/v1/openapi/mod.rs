@@ -19,6 +19,7 @@ pub fn protected_router() -> Router<ApiState> {
             .merge(routes::event_subscription::router())
             .merge(routes::group::router())
             .merge(routes::session::router())
+            .merge(routes::minutes::router())
             .merge(routes::invitation::router())
             .merge(routes::invite_code::protected_router())
             .merge(routes::register::router())

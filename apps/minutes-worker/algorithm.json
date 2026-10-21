@@ -1,0 +1,10 @@
+{
+  "id": "focus5-full-example-n12-v1",
+  "extraction": "Focus5 / Reference10; no Fact or Relation calls in this slice",
+  "writer": "stateless complete editable tail with matched generic example",
+  "window_lines": 12,
+  "writer_system_sha256": "3c24f8a037c2a1da260ddc6fb369389a404df01ef2e9dc8edb4ae93a68935b61",
+  "extraction_origin_sha256": "3937309846d41c1d63237f672131133258fb035d97821eddf8eac308c85ec5e1",
+  "markdown_units_sha256": "d3d357d2d53265f3dde4ba687f5f9785bc097a0df2558c789e2e37b184ad1a23",
+  "origin": "minutes-verify experimental selected Focus5 and example_tail full writer; runtime adapted for bounded online ingestion"
+}

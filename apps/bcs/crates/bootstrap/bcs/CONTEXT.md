@@ -199,3 +199,11 @@ whether this call hits storage and must be checked during deployment validation.
 Bot disconnect follows the existing local runtime cleanup, preserving credentials;
 it does not write persistent Bot metadata. Connection cancellation wakes O(N)
 local socket tasks, but does not scan database rows or issue N election queries.
+
+## Optional minutes composition
+
+online_minutes wires the Session minutes application and bcs-minutes-client only
+when both BCS_MINUTES_WORKER_URL and BCS_MINUTES_WORKER_TOKEN are configured.
+Neither is configured by default. Invalid/partial configuration fails at startup;
+no credential or private URL default. Http client selection remains at bootstrap.
+The Python Worker is an independently started, single-process optional service.

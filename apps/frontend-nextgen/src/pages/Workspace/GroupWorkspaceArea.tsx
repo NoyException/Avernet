@@ -2,7 +2,8 @@ import { getCapabilities } from '@/capabilities';
 import type { GroupPanelKind } from '@/pages/Workspace/components/GroupHeader';
 import { filterVisibleGroupMessages } from '@/pages/Workspace/hooks/groupChatHistoryUtils';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
+const SessionMinutesSidebar = lazy(() => import('./components/GroupChatPane/SessionMinutesSidebar').then(m => ({ default: m.SessionMinutesSidebar })));
 import { GroupChatAbortUnsupportedDialog } from './components/GroupChatAbortUnsupportedDialog';
 import { GroupChatPane } from './components/GroupChatPane';
 import { GroupHistorySidebar } from './components/GroupChatPane/GroupHistorySidebar';
@@ -239,6 +240,13 @@ export function GroupWorkspaceArea({
           authenticatedUser={userIdentityId ? { userId: userIdentityId, name: userIdentityName } : null}
           onClose={() => setActivePanel('none')}
         />
+      )}
+      {activePanel === 'minutes' && sessions.selectedSession && ws.activeIdentity && (
+        <Suspense fallback={null}>
+          <SessionMinutesSidebar key={`${sessions.selectedSession.sessionId}:${ws.activeIdentity.id}`}
+            sessionId={sessions.selectedSession.sessionId} actor={ws.activeIdentity.id}
+            onClose={() => setActivePanel('none')} />
+        </Suspense>
       )}
       {activePanel === 'history' && sessions.selectedSession && (
         <GroupHistorySidebar
