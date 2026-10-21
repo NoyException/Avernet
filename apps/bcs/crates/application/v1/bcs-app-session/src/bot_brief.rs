@@ -13,7 +13,7 @@ impl BotBriefServiceImpl {
         Self { sources, worker }
     }
     fn key(policy: &str, cutoff: i64) -> String {
-        format!("{:x}", Sha256::digest(format!("{policy}:handover-v1:{cutoff}")))
+        format!("{:x}", Sha256::digest(format!("{policy}:{BOT_BRIEF_PROTOCOL}:{cutoff}")))
     }
     fn unchanged(expected: &str, actual: &str) -> Result<(), ApplicationError> {
         if expected != actual { return Err(ApplicationError::forbidden("Bot brief view expired")); }
@@ -68,11 +68,14 @@ impl BotBriefService for BotBriefServiceImpl {
         let result = self.worker.read_brief(&Self::key(&before.view_key, cutoff)).await?;
         let after = self.sources.bot_brief_sources(query.clone(), -1).await?;
         Self::unchanged(&before.view_key, &after.view_key)?;
+        if result.status != "not_started" && result.protocol != BOT_BRIEF_PROTOCOL {
+            return Err(ApplicationError::internal("Invalid brief protocol binding"));
+        }
         if result.status != "not_started" && (result.bot_id != query.bot_id || result.cutoff_seq != cutoff) {
             return Err(ApplicationError::internal("Invalid brief snapshot binding"));
         }
         if result.status == "not_started" {
-            return Ok(BotBrief { bot_id:query.bot_id, cutoff_seq:cutoff, ..result });
+            return Ok(BotBrief { bot_id:query.bot_id, cutoff_seq:cutoff, protocol:BOT_BRIEF_PROTOCOL.into(), ..result });
         }
         Ok(result)
     }

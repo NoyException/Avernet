@@ -21,7 +21,7 @@ impl SessionMessageService for Sources {
     }
 }
 #[derive(Default)]
-struct Worker { pages:Mutex<Vec<MinutesSourcePage>>, reads:AtomicUsize, job:Mutex<Option<(String,String,i64)>>, wrong_binding:bool }
+struct Worker { pages:Mutex<Vec<MinutesSourcePage>>, reads:AtomicUsize, job:Mutex<Option<(String,String,i64)>>, wrong_binding:bool, wrong_protocol:bool }
 #[async_trait]
 impl MinutesWorkerPort for Worker {
     async fn read(&self,_:&str)->Result<SessionMinutes,ApplicationError> { Ok(SessionMinutes::default()) }
@@ -31,7 +31,7 @@ impl MinutesWorkerPort for Worker {
     }
     async fn read_brief(&self,_:&str)->Result<BotBrief,ApplicationError> {
         self.reads.fetch_add(1,Ordering::SeqCst);
-        Ok(BotBrief {bot_id:if self.wrong_binding {"other"} else {"new-bot"}.into(),cutoff_seq:2,status:"ready".into(),markdown:"private brief".into(),..Default::default()})
+        Ok(BotBrief {bot_id:if self.wrong_binding {"other"} else {"new-bot"}.into(),cutoff_seq:2,status:"ready".into(),protocol:if self.wrong_protocol {"handover-v1"} else {BOT_BRIEF_PROTOCOL}.into(),markdown:"private brief".into(),..Default::default()})
     }
 }
 fn query()->ReadBotBrief { ReadBotBrief {session_id:"s".into(),bot_id:"new-bot".into(),caller:Principal::bot("new-bot","local",Default::default())} }
@@ -48,6 +48,9 @@ async fn prepare_fixes_b_and_filters_future_sources_even_if_head_grows() {
     let worker=Arc::new(Worker::default());let mut s=sources();s.growing=true;
     let app=BotBriefServiceImpl::new(Arc::new(s),worker.clone());
     let out=app.prepare(query()).await.unwrap();assert_eq!(out.cutoff_seq,2);
+    use sha2::{Digest, Sha256};
+    let old_key = format!("{:x}", Sha256::digest("stable:handover-v1:2"));
+    assert_ne!(worker.job.lock().unwrap().as_ref().unwrap().0, old_key);
     let pages=worker.pages.lock().unwrap();assert_eq!(pages.len(),1);
     assert_eq!(pages[0].head_seq,2);assert_eq!(pages[0].scanned_through_seq,2);assert!(pages[0].completed);
     assert_eq!(pages[0].events.iter().map(|e|e.seq).collect::<Vec<_>>(),vec![1,2]);
@@ -80,4 +83,10 @@ async fn stalled_scan_does_not_start_or_loop_forever() {
     let worker=Arc::new(Worker::default());let mut s=sources();s.stall=true;
     let app=BotBriefServiceImpl::new(Arc::new(s),worker.clone());assert!(app.prepare(query()).await.is_err());
     assert!(worker.job.lock().unwrap().is_none());
+}
+
+#[tokio::test]
+async fn old_protocol_cannot_be_returned_as_the_selected_snapshot() {
+    let app=BotBriefServiceImpl::new(Arc::new(sources()),Arc::new(Worker {wrong_protocol:true,..Default::default()}));
+    assert!(app.prepare(query()).await.is_err());
 }

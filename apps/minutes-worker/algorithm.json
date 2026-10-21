@@ -6,5 +6,12 @@
   "writer_system_sha256": "3c24f8a037c2a1da260ddc6fb369389a404df01ef2e9dc8edb4ae93a68935b61",
   "extraction_origin_sha256": "3937309846d41c1d63237f672131133258fb035d97821eddf8eac308c85ec5e1",
   "markdown_units_sha256": "d3d357d2d53265f3dde4ba687f5f9785bc097a0df2558c789e2e37b184ad1a23",
-  "origin": "minutes-verify experimental selected Focus5 and example_tail full writer; runtime adapted for bounded online ingestion"
+  "origin": "minutes-verify experimental selected Focus5 and example_tail full writer; runtime adapted for bounded online ingestion",
+  "bot_brief": {
+    "protocol": "matter-handover-v1",
+    "structure": "matters: subject, summary(text/refs), remaining(text/refs)[]",
+    "system_sha256": "33f818d830e34d5c2765bfc014522abb4471753a3e591a54ee956ec08e162105",
+    "generation": "one-shot over source-ordered authorized Evidence; no Fact/Relation/judge",
+    "legacy": "handover-v1 jobs retain their original protocol"
+  }
 }

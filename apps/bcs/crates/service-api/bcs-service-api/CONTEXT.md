@@ -1214,3 +1214,12 @@ so prior Chat-only checkpoints cannot silently skip newly supported sources.
 Consumer tests: bcs-message minutes; application tests: bcs-app-session
 online_minutes. Detailed accepted source policy and costs are in
 `docs/specs/2026-10-20-bcs-minutes-integration/collaboration-support.md`.
+
+## Bot brief matter compatibility
+
+BotBrief adds a protocol discriminator and default-empty matters. BriefMatter is
+a snapshot-local subject/summary/remaining grouping, not a canonical Event or Fact
+identity. Each summary/action retains BriefItem refs and the S-to-source-event map.
+Legacy four-column sections remain readable; missing protocol means handover-v1.
+Wire compatibility is checked in bot_brief_wire.rs. This does not add a repository,
+relation graph, authorization policy or model call to service-api.

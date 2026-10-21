@@ -15,7 +15,7 @@ from minutes_worker.model import Model, retry
 from minutes_worker.prompts import Message
 
 
-def load_cases(snapshot_db, cutoff):
+def load_cases(snapshot_db, cutoff, protocol='handover-v1'):
     cases = json.loads(Path(__file__).with_name('fixtures').joinpath('brief_status_cases.json').read_text())
     for case in cases:
         case['evidence'] = [dict(statement=e['statement'], detail=e['detail'], statement_type=e['statement_type'],
@@ -26,7 +26,13 @@ def load_cases(snapshot_db, cutoff):
     if snapshot_db:
         uri = Path(snapshot_db).resolve().as_uri() + '?mode=ro'
         with sqlite3.connect(uri, uri=True) as db:
-            rows = db.execute('SELECT view_key,bot_id,cutoff_seq FROM brief_jobs WHERE cutoff_seq=?', (cutoff,)).fetchall()
+            columns = {r[1] for r in db.execute('PRAGMA table_info(brief_jobs)')}
+            if 'protocol' in columns:
+                rows = db.execute('SELECT view_key,bot_id,cutoff_seq FROM brief_jobs WHERE cutoff_seq=? AND protocol=?', (cutoff,protocol)).fetchall()
+            elif protocol == 'handover-v1':
+                rows = db.execute('SELECT view_key,bot_id,cutoff_seq FROM brief_jobs WHERE cutoff_seq=?', (cutoff,)).fetchall()
+            else:
+                raise ValueError('Legacy snapshot database does not contain the selected protocol')
             if len(rows) != 1:
                 raise ValueError('Expected exactly one selected snapshot; use a private probe copy if ambiguous')
             key, bot, cutoff = rows[0]
@@ -47,7 +53,7 @@ def run(args):
     prompts = dict(baseline=Path(args.baseline_prompt).read_text(), candidate=Path(args.candidate_prompt).read_text())
     report = dict(model=model.model, prompts={k:dict(sha256=hashlib.sha256(v.encode()).hexdigest(), characters=len(v))
                                             for k,v in prompts.items()}, runs=[])
-    cases = load_cases(args.snapshot_db, args.cutoff_seq)
+    cases = load_cases(args.snapshot_db, args.cutoff_seq, args.snapshot_protocol)
     if args.cases:
         requested = set(args.cases)
         if not requested <= {case['name'] for case in cases}:
@@ -108,6 +114,7 @@ if __name__ == '__main__':
     parser.add_argument('--variants', nargs='+', choices=('baseline','candidate'), default=['baseline','candidate'])
     parser.add_argument('--packagings', nargs='+', choices=('single','messages'), default=['single'])
     parser.add_argument('--cases', nargs='+')
+    parser.add_argument('--snapshot-protocol', choices=('handover-v1','matter-handover-v1'), default='handover-v1')
     parser.add_argument('--snapshot-db')
     parser.add_argument('--cutoff-seq', type=int, default=0)
     run(parser.parse_args())

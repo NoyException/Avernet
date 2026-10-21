@@ -40,6 +40,10 @@ class Store:
             self.db.execute("""CREATE TABLE IF NOT EXISTS brief_jobs (
                 view_key TEXT PRIMARY KEY, bot_id TEXT NOT NULL,
                 cutoff_seq INTEGER NOT NULL, result TEXT NOT NULL DEFAULT '')""")
+            # Additive upgrade: committed brief_jobs DDL above remains unchanged.
+            columns = {r[1] for r in self.db.execute('PRAGMA table_info(brief_jobs)')}
+            if 'protocol' not in columns:
+                self.db.execute("ALTER TABLE brief_jobs ADD COLUMN protocol TEXT NOT NULL DEFAULT 'handover-v1'")
 
     def row(self, key):
         with self.lock:
