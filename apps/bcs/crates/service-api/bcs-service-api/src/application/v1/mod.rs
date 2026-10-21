@@ -23,6 +23,8 @@ pub mod invitation;
 pub mod invite_code;
 pub mod message;
 pub mod minutes;
+pub mod bot_brief;
+pub use bot_brief::*;
 pub mod principal;
 pub mod register;
 pub mod session;

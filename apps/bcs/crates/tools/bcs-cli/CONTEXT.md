@@ -64,3 +64,10 @@ Bridge child processes receive `BCN_AUTH_MODE=agentpass-subbots` and
 `X-BCN-Actor-Bot-Id` on JSON and file-transfer requests. Parent contexts skip
 ambient/session Static Tokens to avoid adopting another Bot's shared token;
 an explicit token remains supported. Actor is a selector, never a credential.
+
+## Historical brief
+
+`session brief <sid>` prepares a private snapshot using native Bot credentials;
+`--cutoff-seq B` only reads that exact snapshot. `--bot-id` selects the Gateway
+Human/owned-Bot route instead, not native impersonation. Pending responses give
+the polling command; this tool never sends the result into group chat.

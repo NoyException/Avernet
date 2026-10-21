@@ -62,6 +62,11 @@ class Runtime:
         row = self.store.row(key)
         if not row or row['status'].startswith('failed'):
             return False
+        with self.store.lock:
+            job = self.store.db.execute('SELECT * FROM brief_jobs WHERE view_key=?', (key,)).fetchone()
+        if job:
+            from .brief import step
+            return step(self, key, dict(job))
         if row['status'] == 'complete' and row['extracted'] == row['observed'] == row['rendered']:
             return False
         try:

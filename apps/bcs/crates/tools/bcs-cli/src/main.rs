@@ -50,6 +50,7 @@
 // It stays as `src/agentpass.rs` so the internal `#[path]` reuse of this file
 // resolves it identically.
 mod collaboration_output;
+mod session_history_output;
 mod agentpass;
 // `oauth` is now a `pub mod` on the `bcs_cli` library (public extension point,
 // resolved via `inventory`). Public builds link no provider and fall back to a
@@ -1952,6 +1953,14 @@ enum VisibilityCommands {
 
 #[derive(Subcommand)]
 enum SessionCommands {
+    /// Private Bot history summary. Poll pending with the returned --cutoff-seq.
+    Brief {
+        session: String,
+        #[arg(long)]
+        bot_id: Option<String>,
+        #[arg(long)]
+        cutoff_seq: Option<i64>,
+    },
     /// Create a new session under a group.
     ///
     /// The server assigns a random session id of the form `{group_id}:{8_hex}`.
@@ -5013,52 +5022,10 @@ pub async fn run() -> Result<()> {
                     limit,
                     before,
                 } => {
-                    debug_request!(
-                        debug,
-                        "GET",
-                        &format!("/sessions/{}/messages", &session),
-                        json!({
-                            "view_bot_id": &view_bot,
-                            "limit": &limit,
-                            "before": &before,
-                        })
-                    );
-
-                    let result = client
-                        .session_messages(&session, view_bot.as_deref(), limit, before)
-                        .await?;
-
-                    debug_response!(debug, "200", &result);
-
-                    if cli.json {
-                        println!("{}", serde_json::to_string(&result)?);
-                    } else {
-                        let messages = result.as_array().cloned().unwrap_or_default();
-                        println!("Messages in session {} ({}):", session, messages.len());
-                        for msg in messages {
-                            let ts = msg
-                                .get("ts")
-                                .or_else(|| msg.get("timestamp"))
-                                .and_then(|v| v.as_u64())
-                                .unwrap_or(0);
-                            let sender = msg
-                                .get("sender")
-                                .or_else(|| msg.get("from"))
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("?");
-                            let content = msg
-                                .get("content")
-                                .or_else(|| msg.get("message"))
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("");
-                            // UTF-8 safe truncation per src/bcs/CLAUDE.md
-                            let preview: &str = match content.char_indices().nth(80) {
-                                Some((idx, _)) => &content[..idx],
-                                None => content,
-                            };
-                            println!("  [{}] {}: {}", ts, sender, preview);
-                        }
-                    }
+                    session_history_output::messages(&client, &session, view_bot.as_deref(), limit, before, cli.json).await?;
+                }
+                SessionCommands::Brief { session, bot_id, cutoff_seq } => {
+                    session_history_output::brief(&client, &session, bot_id.as_deref(), cutoff_seq, cli.json).await?;
                 }
 
                 SessionCommands::Patch { session, title } => {

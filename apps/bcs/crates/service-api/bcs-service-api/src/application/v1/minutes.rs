@@ -53,6 +53,13 @@ pub trait SessionMinutesService: Send + Sync {
 
 #[async_trait]
 pub trait MinutesWorkerPort: Send + Sync {
+    async fn prepare_brief(&self, _key: &str, _bot: &str, _cutoff: i64) -> Result<(), ApplicationError> {
+        Err(ApplicationError::invalid("brief_unsupported", "Bot brief worker is not configured"))
+    }
+    async fn read_brief(&self, _key: &str) -> Result<super::BotBrief, ApplicationError> {
+        Err(ApplicationError::invalid("brief_unsupported", "Bot brief worker is not configured"))
+    }
+
     /// Explicit user retry only; periodic ingestion must not reset exhausted failures.
     async fn retry(&self, _view_key: &str) -> Result<(), ApplicationError> { Ok(()) }
 

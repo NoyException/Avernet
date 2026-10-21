@@ -45,7 +45,7 @@ impl From<BotSelfView> for BotSelfDto {
     }
 }
 
-fn bearer(headers: &HeaderMap) -> Result<&str, ApplicationError> {
+pub(super) fn bearer(headers: &HeaderMap) -> Result<&str, ApplicationError> {
     let mut values = headers.get_all(axum::http::header::AUTHORIZATION).iter();
     let value = values.next().and_then(|v| v.to_str().ok())
         .ok_or(ApplicationError::Unauthenticated)?;

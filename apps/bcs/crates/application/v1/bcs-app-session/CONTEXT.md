@@ -80,3 +80,14 @@ Markdown; periodic ingest rechecks policy before supplying sources. No LLM I/O,
 HTTP types or concrete Worker clients here. Tokio timers run outside locks.
 BCS restart requires explicit lease renewal; Worker checkpoints survive separately.
 Tests include online_minutes.rs and the existing Session authorization contracts.
+
+## Explicit Bot historical brief
+
+BotBriefServiceImpl fixes B and buffers at most 100 pages / 2000 scanned rows /
+512 KiB of target-authorized source text. It revalidates policy per page and
+before Worker ingestion and checks before/after reads. SelfBotBriefServiceImpl
+uses existing BotSelf credential verification, checks registration and rechecks
+the token after the operation. No fabricated Gateway principal, LLM I/O,
+join barrier, automatic delivery or long-lived observer lease. Snapshot identity
+binds environment, target Bot, policy, algorithm and B. Tests: bot_brief.rs and
+bot_brief_authorization.rs.

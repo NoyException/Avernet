@@ -11,6 +11,9 @@ use reqwest::header::HeaderValue;
 use serde::Deserialize;
 use tracing::{debug, info, warn};
 
+#[path = "client_brief.rs"]
+mod brief;
+
 use bcs_protocol::{
     BCS_CHAT_VERSION, BCS_CHAT_VERSION_HEADER, BindingChannels, BotCapabilities, BotConnectParams,
     BotConnectResponse, BotDynamicStatus, BotInfo, ChatRunCancelResponse, ChatRunState,
@@ -2541,59 +2544,6 @@ impl BcsClient {
             .json()
             .await
             .context("Invalid session chat response")?;
-        Ok(result)
-    }
-
-    /// Fetch message history for a session.
-    /// `GET /sessions/{sid}/messages`
-    pub async fn session_messages(
-        &self,
-        sid: &str,
-        view_bot_id: Option<&str>,
-        limit: Option<u64>,
-        before: Option<u64>,
-    ) -> Result<serde_json::Value> {
-        let mut params: Vec<String> = Vec::new();
-        if let Some(v) = view_bot_id {
-            params.push(format!("view_bot_id={}", urlencoding::encode(v)));
-        }
-        if let Some(l) = limit {
-            params.push(format!("limit={}", l));
-        }
-        if let Some(b) = before {
-            params.push(format!("before={}", b));
-        }
-
-        let mut url = format!(
-            "{}/sessions/{}/messages",
-            self.base_url,
-            urlencoding::encode(sid)
-        );
-        if !params.is_empty() {
-            url.push('?');
-            url.push_str(&params.join("&"));
-        }
-
-        let response = self
-            .add_auth(self.http_client.get(&url))
-            .send()
-            .await
-            .context("Failed to get session messages")?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(anyhow!(
-                "Get session messages failed ({}): {}",
-                status,
-                body
-            ));
-        }
-
-        let result: serde_json::Value = response
-            .json()
-            .await
-            .context("Invalid session messages response")?;
         Ok(result)
     }
 

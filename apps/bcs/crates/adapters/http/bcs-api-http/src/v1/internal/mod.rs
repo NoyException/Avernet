@@ -20,7 +20,8 @@ pub fn public_router() -> Router<ApiState> {
     Router::new().nest(
         "/api/v1/collaboration",
         routes::session_file::public_router().merge(routes::manifest::public_router())
-            .merge(routes::bot_self::router()),
+            .merge(routes::bot_self::router())
+            .merge(routes::bot_brief::router()),
     )
 }
 

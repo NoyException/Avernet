@@ -26,6 +26,12 @@ pub struct ListSessionMessages {
 /// routes.
 #[async_trait]
 pub trait SessionMessageService: Send + Sync {
+    /// Internal authorized target-Bot projection; never a Human Full view.
+    async fn bot_brief_sources(&self, _query: super::ReadBotBrief, _after: i64)
+        -> Result<super::MinutesSourcePage, ApplicationError> {
+        Err(ApplicationError::invalid("brief_unsupported", "Bot brief sources are not configured"))
+    }
+
     /// after=-1 requests authorization metadata only, with no canonical bodies.
     async fn minutes_sources(&self, _query: super::ReadSessionMinutes, _after: i64)
         -> Result<super::MinutesSourcePage, ApplicationError> {

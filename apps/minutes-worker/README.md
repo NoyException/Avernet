@@ -1,7 +1,8 @@
 # BCS 在线 Evidence 与实时纪要 Worker
 
 这是**可选、单实例、显式开启的 canonical 会话灰度原型**。它不参与普通聊天路由，
-不生成 Bot 历史摘要。当前接入及限制见
+新增独立的 Bot 固定快照摘要任务，不通过人类尾稿编写器生成。
+Bot 的显式调用、权限和限制见 [Bot 接入说明](../../docs/specs/2026-10-20-bcs-minutes-integration/bot-brief.md)。当前接入及限制见
 [implementation.md](../../docs/specs/2026-10-20-bcs-minutes-integration/implementation.md)。
 
 ## 启动
@@ -51,3 +52,6 @@ SQLite 保存 sources、evidence、views 及进度，均按宿主生成的 view_
 其中 Evidence 含 statement、类型、detail、原始 source_event_ids、source_seq，
 以及生成时用到的 context_event_ids 与 lane；这些是本地审计数据，不是公开接口。
 不要手工更改已持久化来源或同时启动多个 Worker 进程共享一个数据库。
+
+Bot 摘要的状态整合与按序多消息对照探针见 [实验说明](../../docs/specs/2026-10-20-bcs-minutes-integration/bot-brief-state-evaluation.md)。
+候选仅用于评估，默认提示词与单消息输入未变。

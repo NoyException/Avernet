@@ -18,6 +18,8 @@ pub trait PrincipalVerificationState: Clone + Send + Sync + 'static {
 
 #[derive(Clone)]
 pub struct ApiState {
+    pub self_bot_brief_service: Option<Arc<dyn bcs_service_api::application::v1::SelfBotBriefService>>,
+    pub bot_brief_service: Option<Arc<dyn bcs_service_api::application::v1::BotBriefService>>,
     pub minutes_service: Option<Arc<dyn bcs_service_api::application::v1::SessionMinutesService>>,
     pub bot_self_service: Option<Arc<dyn bcs_service_api::application::v1::BotSelfService>>,
     pub auth_service: Option<Arc<dyn ApplicationAuthService>>,
@@ -56,6 +58,8 @@ impl ApiState {
         principal_verifier: Arc<dyn PrincipalVerifier>,
     ) -> Self {
         Self {
+            self_bot_brief_service: None,
+            bot_brief_service: None,
             minutes_service: None,
             bot_self_service: None,
             auth_service: None,
@@ -82,6 +86,14 @@ impl ApiState {
             manifest_env: "local".to_string(),
             principal_verifier,
         }
+    }
+
+    pub fn with_self_bot_brief_service(mut self, service: Arc<dyn bcs_service_api::application::v1::SelfBotBriefService>) -> Self {
+        self.self_bot_brief_service = Some(service); self
+    }
+
+    pub fn with_bot_brief_service(mut self, service: Arc<dyn bcs_service_api::application::v1::BotBriefService>) -> Self {
+        self.bot_brief_service = Some(service); self
     }
 
     pub fn with_minutes_service(mut self, service: Arc<dyn bcs_service_api::application::v1::SessionMinutesService>) -> Self {

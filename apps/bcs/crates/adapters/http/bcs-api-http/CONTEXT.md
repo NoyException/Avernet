@@ -124,3 +124,11 @@ SessionMinutesService: GET reads, POST explicitly enables/renews observation.
 Both retain the Gateway Principal boundary and application-owned view selection.
 Responses are no-store. Disabled composition returns minutes_disabled; the adapter
 does not contact a Worker, query history or decide visibility itself.
+
+## Optional Bot brief routes
+
+GET/POST bot-brief under the OpenAPI Session route dispatch verified Gateway
+Principals to BotBriefService. The native /api/v1/collaboration route, like
+bots/me, uses SelfBotBriefService to verify Bearer credentials and optional
+Actor selection; it does not trust unsigned Gateway headers. Both are no-store.
+No history, ownership or model policy lives in this adapter.

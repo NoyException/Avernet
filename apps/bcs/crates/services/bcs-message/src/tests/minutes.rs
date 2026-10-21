@@ -77,8 +77,10 @@ async fn minutes_mw_worker_and_manager_match_history_ownership_without_run_reply
         business_row(&repo,&session,sender,owner,Domain::ManagerWorker,audience,kind,client,text).await;
     }
     let worker = service.minutes_sources(session_cmd("group-1",&session,Some("worker-a")),0).await.unwrap();
+    export_bot_page("mw-worker", &worker);
     assert_eq!(worker.events.iter().map(|e|e.text.as_str()).collect::<Vec<_>>(),vec!["核算护理套餐产能","日产能最多20单，超出需延期"]);
     let manager = service.minutes_sources(session_cmd("group-1",&session,Some("mgr")),0).await.unwrap();
+    export_bot_page("mw-manager", &manager);
     assert_eq!(manager.events.len(),3);
     assert!(!manager.events.iter().any(|e|e.text.contains("内部回执")));
     assert_eq!(manager.scanned_through_seq,6);
@@ -210,5 +212,14 @@ async fn minutes_one_shot_obeys_state_machine_persistence_and_cutoff_in_mixed_se
             assert_eq!(page.events[0].text,"正常业务文本");
             assert_eq!(page.scanned_through_seq,2);
         }
+    }
+}
+
+
+fn export_bot_page(name: &str, page: &bcs_service_api::application::v1::MinutesSourcePage) {
+    use std::io::Write;
+    if let Ok(path) = std::env::var("BCS_BRIEF_SYNTHETIC_PAGES") {
+        let mut file=std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
+        writeln!(file,"{}",serde_json::json!({"name":name,"page":page})).unwrap();
     }
 }

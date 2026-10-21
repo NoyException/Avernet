@@ -32,3 +32,8 @@ and this module does not schedule, select bounded history or own SQL transaction
 `bcs-message-flow/tests/conformance_queued_system.rs` wires the real dispatcher,
 producer, queue service and canonical store, then verifies Send preparation and
 that managed initialization never calls native chat.inject.
+
+BotJoined reads recent raw history as the newly joined Bot, not the driver;
+read failure omits history without falling back to group.messages. Its private
+context points to the optional CLI brief pull. It does not generate summaries,
+await a model or guarantee a join initialization barrier.

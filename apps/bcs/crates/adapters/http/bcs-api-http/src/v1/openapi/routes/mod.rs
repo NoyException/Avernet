@@ -9,4 +9,5 @@ pub mod invitation;
 pub mod register;
 pub mod session;
 pub mod minutes;
+pub mod bot_brief;
 pub mod invite_code;

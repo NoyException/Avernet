@@ -1,9 +1,31 @@
 use super::*;
+use bcs_service_api::application::v1::{ReadBotBrief, MinutesSourcePage};
 
 #[async_trait]
 impl SessionMessageService for SessionServiceImpl {
+    async fn bot_brief_sources(&self, query: ReadBotBrief, after: i64) -> Result<MinutesSourcePage, ApplicationError> {
+        use sha2::{Digest, Sha256};
+        if !self.principal_can_act_as(&query.caller, &query.bot_id).await? {
+            return Err(ApplicationError::forbidden("Cannot read another Bot's brief"));
+        }
+        let session = self.load_session(&query.session_id).await?;
+        if !session.participants.iter().any(|p| p.bot_uuid == query.bot_id && p.is_bot()) {
+            return Err(ApplicationError::forbidden("Target Bot is not a Session participant"));
+        }
+        let mut page = self.history.minutes_sources(SessionHistoryCommand {
+            caller: CallerContext::Bot(bcs_service_api::BotActor { bot_uuid: query.bot_id.clone() }),
+            group_id: session.group_id, session_id: query.session_id,
+            session_participants: session.participants, view_bot_id: Some(query.bot_id.clone()),
+            limit: 20, before: None,
+        }, after).await.map_err(map_group_use_case_error)?;
+        page.view_key = format!("{:x}", Sha256::digest(serde_json::json!([
+            self.config.relation_env, query.caller.tenant(), query.bot_id, page.view_key, "bot-handover-v1"
+        ]).to_string().as_bytes()));
+        Ok(page)
+    }
+
     async fn minutes_sources(&self, query: bcs_service_api::application::v1::ReadSessionMinutes, after: i64)
-        -> Result<bcs_service_api::application::v1::MinutesSourcePage, ApplicationError> {
+        -> Result<MinutesSourcePage, ApplicationError> {
         use sha2::{Digest, Sha256};
         let user = require_authenticated_user(&query.caller)?;
         let actor = self.resolve_view_actor(&query.caller, query.view_bot_id.as_deref()).await?;
