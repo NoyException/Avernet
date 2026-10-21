@@ -434,3 +434,11 @@ reattachment and cache misses. Streaming events do not each resolve the registry
 These are source-derived costs, not measured production throughput. This change
 adds no second resolver cache; representative query-count/load measurements are
 required before claiming production capacity or selecting another cache policy.
+
+## Optional minutes composition
+
+online_minutes wires the Session minutes application and bcs-minutes-client only
+when both BCS_MINUTES_WORKER_URL and BCS_MINUTES_WORKER_TOKEN are configured.
+Neither is configured by default. Invalid/partial configuration fails at startup;
+no credential or private URL default. Http client selection remains at bootstrap.
+The Python Worker is an independently started, single-process optional service.

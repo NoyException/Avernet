@@ -1,0 +1,16 @@
+# Minutes Worker Context
+
+Optional single-process Python worker for Chat Evidence and human-readable minutes.
+BCS owns raw message truth, authorization and source order. The worker consumes only
+host-authorized bounded pages via an authenticated loopback API. It never queries
+BCS databases, stores Bot runtime credentials, routes messages or decides audience.
+
+Uses the selected Focus5 extraction prompt and matched-example full-tail writer,
+with a single editable structural N12 tail and append-only fixed Markdown. No Fact,
+Relation, Bot brief, semantic judge or dynamic chapter pass in this slice.
+
+State belongs to this worker's SQLite store. Writes fail visibly; ingestion and
+processing checkpoints commit separately, with no transaction during model I/O.
+Single process only; BCS observer leases are process-local and must be re-enabled
+after a BCS restart. Runtime files and credentials must stay outside source control.
+Tests: python3.12 -m unittest discover -s tests (from apps/minutes-worker).

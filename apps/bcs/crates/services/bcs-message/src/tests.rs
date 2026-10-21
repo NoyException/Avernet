@@ -856,3 +856,6 @@ async fn last_activity_in_group_repo_failure_is_not_swallowed_into_empty_map() {
     }
     assert_eq!(repo.in_group_requests().await, vec!["g-a".to_string()]);
 }
+
+#[path = "tests/minutes.rs"]
+mod minutes;

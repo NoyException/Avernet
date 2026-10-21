@@ -339,6 +339,18 @@ use visibility::row_to_message;
 
 #[async_trait]
 impl MessageRepoPort for MySqlMessageStore {
+    async fn scan_minutes_sources(&self, session: &str, after: i64, through: i64, limit: u32)
+        -> Result<Vec<PersistedMessage>, MessageRepoError> {
+        if !(1..=100).contains(&limit) || after < 0 || through < after {
+            return Err(MessageRepoError::InvalidSequence("invalid minutes range".into()));
+        }
+        let sql = format!("SELECT {SELECT_COLS} FROM bcs_messages WHERE env = ? AND session_id = ? AND session_seq > ? AND session_seq <= ? ORDER BY session_seq ASC LIMIT ?");
+        let rows = self.db.query(DbStatement::with_params(sql, vec![
+            self.env.as_str().into(), session.into(), after.into(), through.into(), (limit as i64).into(),
+        ])).await.map_err(|e| MessageRepoError::StorageError(e.to_string()))?;
+        rows.iter().map(row_to_message).collect()
+    }
+
     async fn resolve_history_window_start(&self, session: &str, anchor: i64, limit: u64) -> Result<i64, MessageRepoError> {
         self.history_window_start(session, anchor, limit).await
     }
@@ -741,8 +753,8 @@ impl MessageRepoPort for MySqlMessageStore {
 
     async fn get_current_seq(&self, session_id: &str) -> Result<i64, MessageRepoError> {
         let stmt = DbStatement::with_params(
-            "SELECT current_msg_seq FROM bcs_group_sessions WHERE session_id = ?",
-            vec![DbValue::from(session_id.to_string())],
+            "SELECT current_msg_seq FROM bcs_group_sessions WHERE env = ? AND session_id = ?",
+            vec![self.env.as_str().into(), DbValue::from(session_id.to_string())],
         );
         let rows = self
             .db

@@ -655,10 +655,10 @@ pub(super) fn build_openapi_v1_state(
     ));
 
     (
-        ApiState::new(
+        crate::online_minutes::wire(ApiState::new(
             group_service,
             session_service.clone(),
-            session_service,
+            session_service.clone(),
             invitation_service.clone(),
             register_service,
             principal_verifier,
@@ -679,7 +679,7 @@ pub(super) fn build_openapi_v1_state(
                 .as_str()
                 .to_string(),
             config.manifest.clone(),
-        ),
+        ), session_service),
         internal_bot_attributes_service,
     )
 }

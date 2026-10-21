@@ -146,6 +146,17 @@ impl MemoryMessageRepo {
 
 #[async_trait]
 impl MessageRepoPort for MemoryMessageRepo {
+    async fn scan_minutes_sources(&self, session: &str, after: i64, through: i64, limit: u32)
+        -> Result<Vec<PersistedMessage>, MessageRepoError> {
+        if !(1..=100).contains(&limit) || after < 0 || through < after {
+            return Err(MessageRepoError::InvalidSequence("invalid minutes range".into()));
+        }
+        let sessions = self.sessions.read().await;
+        Ok(sessions.get(session).map(|s| s.messages.iter()
+            .filter(|m| m.session_seq > after && m.session_seq <= through)
+            .take(limit as usize).cloned().collect()).unwrap_or_default())
+    }
+
     async fn resolve_history_window_start(&self, session: &str, anchor: i64, limit: u64) -> Result<i64, MessageRepoError> {
         let sessions = self.sessions.read().await;
         let mut window = super::mysql::history_window::HistoryWindow::new(anchor, limit);

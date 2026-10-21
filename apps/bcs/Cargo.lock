@@ -396,6 +396,7 @@ dependencies = [
  "bcs-message",
  "bcs-message-flow",
  "bcs-message-store",
+ "bcs-minutes-client",
  "bcs-network-tracing",
  "bcs-observability",
  "bcs-organization",
@@ -2407,6 +2408,17 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "bcs-minutes-client"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-service-api",
+ "reqwest 0.12.28",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

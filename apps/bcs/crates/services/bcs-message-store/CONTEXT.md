@@ -173,3 +173,11 @@ legacy rows, pagination, query count, index selection, and storage errors.
 Returned history rows are bounded by LIMIT; candidate/target scan work remains
 data-dependent for long cancellation-dense ranges. SQLite verifies source-index
 selection; remote MySQL/OceanBase execution plans need deployment verification.
+
+## Minutes source scan
+
+MessageRepoPort::scan_minutes_sources reads at most 100 canonical rows in ascending
+session_seq within an exclusive lower/inclusive upper range, before application
+visibility filtering. SQL always binds env/session; Memory retains sequence order.
+get_current_seq is environment-scoped as well. No LLM or new schema. Memory/SQLite
+conformance covers equal timestamps, range limits, session/env isolation and head.

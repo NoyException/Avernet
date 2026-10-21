@@ -26,6 +26,12 @@ pub struct ListSessionMessages {
 /// routes.
 #[async_trait]
 pub trait SessionMessageService: Send + Sync {
+    /// after=-1 requests authorization metadata only, with no canonical bodies.
+    async fn minutes_sources(&self, _query: super::ReadSessionMinutes, _after: i64)
+        -> Result<super::MinutesSourcePage, ApplicationError> {
+        Err(ApplicationError::invalid("minutes_unsupported", "Minutes sources are not configured"))
+    }
+
     async fn list(&self, query: ListSessionMessages)
     -> Result<Vec<GroupMessage>, ApplicationError>;
 

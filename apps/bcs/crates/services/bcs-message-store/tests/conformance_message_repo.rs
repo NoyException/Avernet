@@ -150,3 +150,5 @@ mod history_read;
 
 #[path = "support/cancelled_history.rs"]
 mod cancelled_history;
+#[path = "support/minutes.rs"]
+mod minutes;

@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 futures.workspace = true
+sha2 = { workspace = true }
+tokio = { workspace = true }
 async-trait = { workspace = true }
 bcs-domain = { workspace = true }
 bcs-service-api = { workspace = true }

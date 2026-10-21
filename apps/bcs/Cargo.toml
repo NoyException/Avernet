@@ -130,6 +130,7 @@ members = [
     "crates/external-clients/bcs-dist-peer-client",
     "crates/external-clients/bcs-fuse-client",
     "crates/external-clients/bcs-webhook-client",
+    "crates/external-clients/bcs-minutes-client",
     "crates/services/bcs-coordination-store",
     # tools
     # bcs-bridge (gateway/plugin bridge to local coding-agent engines)
@@ -335,6 +336,7 @@ bcs-leader-election = { path = "crates/services/bcs-leader-election" }
 bcs-fuse-client = { path = "crates/external-clients/bcs-fuse-client" }
 bcs-coordination-store = { path = "crates/services/bcs-coordination-store" }
 bcs-webhook-client = { path = "crates/external-clients/bcs-webhook-client" }
+bcs-minutes-client = { path = "crates/external-clients/bcs-minutes-client" }
 bcs-security-gateway-local = { path = "crates/plugins/bcs-security-gateway-local" }
 bcs-security-gateway-api = { path = "crates/plugin-api/bcs-security-gateway-api" }
 bcs-secret-api             = { path = "crates/plugin-api/bcs-secret-api" }

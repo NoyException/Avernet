@@ -21,6 +21,8 @@ mod message;
 mod projections;
 #[cfg(test)]
 mod tests;
+mod minutes;
+pub use minutes::SessionMinutesServiceImpl;
 
 pub use connection::GroupSessionConnectionServiceImpl;
 pub use delivery_admission::{DeliveryAdmissionServiceImpl, ERROR_INTERNAL_READ};

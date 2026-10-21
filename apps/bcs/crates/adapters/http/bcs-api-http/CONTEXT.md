@@ -222,3 +222,11 @@ Relationship request/trace snapshots are scoped using the independent
 `bcs-edge-log-context` crate, not fields in directed application/Core commands.
 The existing friend-connections route scopes verified caller attribution after
 principal verification. Removed friendship routes are not restored.
+
+## Optional minutes routes
+
+GET/POST /openapi/v1/collaboration/sessions/{sid}/minutes use the injected
+SessionMinutesService: GET reads, POST explicitly enables/renews observation.
+Both retain the Gateway Principal boundary and application-owned view selection.
+Responses are no-store. Disabled composition returns minutes_disabled; the adapter
+does not contact a Worker, query history or decide visibility itself.

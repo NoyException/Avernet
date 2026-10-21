@@ -31,6 +31,7 @@ pub struct ApiState {
     pub directed_edge_service: Option<Arc<dyn bcs_service_api::application::v1::directed_edge::DirectedEdgeService>>,
     pub a2a_service: Option<Arc<dyn bcs_service_api::application::v1::a2a::A2aService>>,
     pub worker_task_service: Option<Arc<dyn bcs_service_api::application::TaskHandleService>>,
+    pub minutes_service: Option<Arc<dyn bcs_service_api::application::v1::SessionMinutesService>>,
     pub bot_self_service: Option<Arc<dyn bcs_service_api::application::v1::BotSelfService>>,
     pub auth_service: Option<Arc<dyn ApplicationAuthService>>,
     pub auth_public_base_url: String,
@@ -82,6 +83,7 @@ impl ApiState {
             directed_edge_service: None,
             a2a_service: None,
             worker_task_service: None,
+            minutes_service: None,
             bot_self_service: None,
             auth_service: None,
             auth_public_base_url: "http://127.0.0.1/openapi/v1/auth".to_string(),
@@ -122,6 +124,10 @@ impl ApiState {
     pub fn with_trusted_browser_origins(mut self, origins: TrustedBrowserOrigins) -> Self {
         self.trusted_browser_origins = Some(origins);
         self
+    }
+
+    pub fn with_minutes_service(mut self, service: Arc<dyn bcs_service_api::application::v1::SessionMinutesService>) -> Self {
+        self.minutes_service = Some(service); self
     }
 
     pub fn with_auth_service(
