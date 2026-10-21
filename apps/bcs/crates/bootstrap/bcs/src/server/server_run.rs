@@ -233,11 +233,9 @@ impl BcsServer {
         );
         let secure_oauth = self.build_secure_oauth_entries();
         let oauth_state = secure_oauth.as_ref().map(|entries| entries.legacy_state.clone());
-        let bot_self = Arc::new(bcs_app_bot::BotSelfServiceImpl::new(
-            crate::agent_identity::build_agent_identity_port()?,
-            self.state.services.registry.clone(),
-        ));
-        let mut openapi_v1 = self.state.openapi_v1.clone().with_bot_self_service(bot_self);
+        let mut openapi_v1 = crate::online_minutes::wire_bot_identity(
+            self.state.openapi_v1.clone(), self.state.services.registry.clone(),
+        )?;
         if let Some(management) = self.state.services.a2a_bot_management.clone() {
             openapi_v1 = openapi_v1.with_a2a_service(Arc::new(bcs_app_a2a_bot::v1::A2aApiService::new(
                 management,

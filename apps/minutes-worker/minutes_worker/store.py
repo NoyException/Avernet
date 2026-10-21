@@ -33,6 +33,14 @@ class Store:
                 PRIMARY KEY(view_key,ordinal));
         """)
 
+        self.init_briefs()
+
+    def init_briefs(self):
+        with self.lock, self.db:
+            self.db.execute("""CREATE TABLE IF NOT EXISTS brief_jobs (
+                view_key TEXT PRIMARY KEY, bot_id TEXT NOT NULL,
+                cutoff_seq INTEGER NOT NULL, result TEXT NOT NULL DEFAULT '')""")
+
     def row(self, key):
         with self.lock:
             row = self.db.execute('SELECT * FROM views WHERE view_key=?', (key,)).fetchone()
@@ -68,6 +76,9 @@ class Store:
         with self.lock, self.db:
             self.db.execute('INSERT OR IGNORE INTO views(view_key,session_id) VALUES(?,?)',
                             (key, page['session_id']))
+            job = self.db.execute('SELECT cutoff_seq FROM brief_jobs WHERE view_key=?', (key,)).fetchone()
+            if job and (head != job['cutoff_seq'] or page['completed'] != (scanned == head)):
+                raise ValueError('Invalid fixed brief cutoff')
             current = self.row(key)
             if current['session_id'] != page['session_id']:
                 raise ValueError('View binding mismatch')

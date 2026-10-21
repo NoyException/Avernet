@@ -309,3 +309,32 @@ async fn bot_joined_emits_user_message_even_when_only_new_bot_present() {
 }
 
 
+
+
+struct TargetHistory { fail: bool }
+#[async_trait]
+impl bcs_service_api::GroupMessageHistoryService for TargetHistory {
+    async fn get_history(&self, _:bcs_service_api::GroupHistoryCommand) -> Result<bcs_service_api::GroupHistoryResult,bcs_service_api::GroupUseCaseError> { unreachable!() }
+    async fn get_session_history(&self, cmd:bcs_service_api::SessionHistoryCommand) -> Result<bcs_service_api::SessionHistoryResult,bcs_service_api::GroupUseCaseError> {
+        assert_eq!(cmd.view_bot_id.as_deref(),Some("new-bot"));
+        assert!(matches!(cmd.caller,bcs_service_api::CallerContext::Bot(ref b) if b.bot_uuid=="new-bot"));
+        if self.fail { return Err(bcs_service_api::GroupUseCaseError::Forbidden("no history grant".into())); }
+        Ok(bcs_service_api::SessionHistoryResult { session_id:cmd.session_id,messages:vec![],limit:cmd.limit,before:None,next_before:None })
+    }
+}
+#[tokio::test]
+async fn join_reads_target_view_and_never_falls_back_to_driver_transcript() {
+    for fail in [false,true] {
+        let new_bot=Participant::bot("new-bot",ParticipantRole::Consultant);
+        let mut group=Group::new("g","driver",vec![Participant::bot("driver",ParticipantRole::Driver),new_bot.clone()]);
+        group.messages.push(bcs_domain::GroupMessage {id:"private".into(),timestamp:1,sender:"driver".into(),content:"DRIVER_PRIVATE_CANARY".into(),
+            message_type:Default::default(),bot_name:None,role:Default::default(),run_id:String::new(),history_meta:None,metadata:None,attachments:None});
+        let producer=BotJoinedMessageProducer::new(Arc::new(TargetHistory {fail}));
+        let (messages,notice)=producer.produce(&SystemMessageEvent::BotJoined {group_id:"g".into(),actor:new_bot,session_id:"g:s".into(),session_input:None},
+            &group,&MockRegistry::default(),&group.participants).await;
+        assert!(messages.iter().all(|m|!m.message.contains("DRIVER_PRIVATE_CANARY")));
+        let private=messages.iter().find(|m|m.recipients==vec!["new-bot"]).unwrap();
+        assert!(private.message.contains("bcs-cli session brief"));
+        assert!(!notice.unwrap().contains("bcs-cli session brief"));
+    }
+}

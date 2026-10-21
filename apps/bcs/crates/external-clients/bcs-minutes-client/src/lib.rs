@@ -28,6 +28,23 @@ impl HttpMinutesWorker {
 
 #[async_trait]
 impl MinutesWorkerPort for HttpMinutesWorker {
+    async fn prepare_brief(&self, key: &str, bot: &str, cutoff: i64) -> Result<(), ApplicationError> {
+        let response = self.client.post(self.base.join("brief").map_err(|_| Self::error())?)
+            .bearer_auth(&self.token).json(&serde_json::json!({"view_key":key,"bot_id":bot,"cutoff_seq":cutoff}))
+            .send().await.map_err(|_| Self::error())?;
+        if !response.status().is_success() { return Err(Self::error()); }
+        Ok(())
+    }
+    async fn read_brief(&self, key: &str) -> Result<bcs_service_api::application::v1::BotBrief, ApplicationError> {
+        if key.len() != 64 || !key.bytes().all(|c| c.is_ascii_hexdigit()) { return Err(Self::error()); }
+        let response = self.client.get(self.base.join(&format!("brief/{key}")).map_err(|_| Self::error())?)
+            .bearer_auth(&self.token).send().await.map_err(|_| Self::error())?;
+        if !response.status().is_success() { return Err(Self::error()); }
+        let bytes = response.bytes().await.map_err(|_| Self::error())?;
+        if bytes.len() > 131072 { return Err(Self::error()); }
+        serde_json::from_slice(&bytes).map_err(|_| Self::error())
+    }
+
     async fn retry(&self, key: &str) -> Result<(), ApplicationError> {
         let response = self.client.post(self.base.join("retry").map_err(|_| Self::error())?)
             .bearer_auth(&self.token).json(&serde_json::json!({"view_key":key}))

@@ -21,6 +21,7 @@ pub fn protected_router() -> Router<ApiState> {
             .merge(routes::group_context::router())
             .merge(routes::session::router())
             .merge(routes::minutes::router())
+            .merge(routes::bot_brief::router())
             .merge(routes::invitation::router())
             .merge(routes::invite_code::protected_router())
             .merge(routes::register::router())

@@ -1,0 +1,73 @@
+//! Native credential and Gateway history-brief transport conformance.
+use std::sync::Arc;
+use async_trait::async_trait;
+use axum::http::StatusCode;
+use bcs_service_api::application::v1::*;
+use tower::ServiceExt;
+#[allow(dead_code)]
+mod register_support;
+use register_support::test_state;
+#[path = "register_support/requests.rs"]
+mod requests;
+use requests::{bare_request, response_json};
+
+struct UnusedRegister;
+#[async_trait]
+impl RegisterService for UnusedRegister {
+    async fn issue_register_token(&self,_:IssueRegisterToken)->Result<RegisterTokenView,ApplicationError>{unreachable!()}
+    async fn register_bot(&self,_:RegisterBot)->Result<BotRegistration,ApplicationError>{unreachable!()}
+}
+struct Brief;
+#[async_trait]
+impl SelfBotBriefService for Brief {
+    async fn prepare(&self,q:SelfBotBriefQuery)->Result<BotBrief,ApplicationError>{self.read(q,7).await}
+    async fn read(&self,q:SelfBotBriefQuery,cutoff:i64)->Result<BotBrief,ApplicationError>{
+        if q.credential!="test-bot" {return Err(ApplicationError::Unauthenticated);}
+        if q.actor_id.as_deref().is_some_and(|v|v!="bot-a") {return Err(ApplicationError::forbidden("Wrong actor"));}
+        assert_eq!(q.session_id,"g:s");
+        Ok(BotBrief {bot_id:"bot-a".into(),cutoff_seq:cutoff,status:"pending".into(),..Default::default()})
+    }
+}
+fn app()->axum::Router {
+    bcs_api_http::router(test_state(Arc::new(UnusedRegister)).with_self_bot_brief_service(Arc::new(Brief)))
+}
+#[tokio::test]
+async fn prepare_and_read_use_native_identity_without_gateway_principal() {
+    for (method,url) in [("POST","/api/v1/collaboration/sessions/g%3As/bot-brief"),("GET","/api/v1/collaboration/sessions/g%3As/bot-brief?cutoff_seq=7")] {
+        let mut req=bare_request(method,url);req.headers_mut().insert("authorization","Bearer test-bot".parse().unwrap());
+        let response=app().oneshot(req).await.unwrap();assert_eq!(response.status(),StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"],"no-store");
+        let body=response_json(response).await;assert_eq!(body["data"]["bot_id"],"bot-a");assert_eq!(body["data"]["cutoff_seq"],7);
+    }
+}
+#[tokio::test]
+async fn native_requests_cannot_choose_another_target_or_supply_prepare_cutoff() {
+    for (method,query) in [("POST","?bot_id=other"),("POST","?cutoff_seq=7"),("GET",""),("GET","?cutoff_seq=abc")] {
+        let mut req=bare_request(method,&format!("/api/v1/collaboration/sessions/g%3As/bot-brief{query}"));
+        req.headers_mut().insert("authorization","Bearer test-bot".parse().unwrap());
+        let response=app().oneshot(req).await.unwrap();assert_eq!(response.status(),StatusCode::BAD_REQUEST);
+        assert_eq!(response.headers()["cache-control"],"no-store");
+    }
+}
+#[tokio::test]
+async fn unauthenticated_duplicate_and_forged_actor_fail_closed() {
+    for token in [None,Some("Bearer bad"),Some("Basic test-bot")] {
+        let mut req=bare_request("POST","/api/v1/collaboration/sessions/g%3As/bot-brief");
+        if let Some(token)=token {req.headers_mut().insert("authorization",token.parse().unwrap());}
+        assert_eq!(app().oneshot(req).await.unwrap().status(),StatusCode::UNAUTHORIZED);
+    }
+    let mut req=bare_request("POST","/api/v1/collaboration/sessions/g%3As/bot-brief");
+    req.headers_mut().append("authorization","Bearer test-bot".parse().unwrap());
+    req.headers_mut().append("authorization","Bearer test-bot".parse().unwrap());
+    assert_eq!(app().oneshot(req).await.unwrap().status(),StatusCode::UNAUTHORIZED);
+    let mut req=bare_request("POST","/api/v1/collaboration/sessions/g%3As/bot-brief");
+    req.headers_mut().insert("authorization","Bearer test-bot".parse().unwrap());
+    req.headers_mut().insert("x-bcn-actor-bot-id","other-bot".parse().unwrap());
+    assert_eq!(app().oneshot(req).await.unwrap().status(),StatusCode::FORBIDDEN);
+}
+#[tokio::test]
+async fn openapi_target_route_still_requires_signed_gateway_identity() {
+    let mut req=bare_request("POST","/openapi/v1/collaboration/sessions/g%3As/bot-brief?bot_id=bot-a");
+    req.headers_mut().insert("authorization","Bearer test-bot".parse().unwrap());
+    assert_eq!(app().oneshot(req).await.unwrap().status(),StatusCode::UNAUTHORIZED);
+}

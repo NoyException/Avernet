@@ -22,6 +22,10 @@ mod projections;
 #[cfg(test)]
 mod tests;
 mod minutes;
+mod bot_brief;
+mod bot_brief_self;
+pub use bot_brief_self::SelfBotBriefServiceImpl;
+pub use bot_brief::BotBriefServiceImpl;
 pub use minutes::SessionMinutesServiceImpl;
 
 pub use connection::GroupSessionConnectionServiceImpl;

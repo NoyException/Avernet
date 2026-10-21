@@ -41,3 +41,8 @@ registration also installs its independent output lineage before Bot I/O, so
 SessionContext replies remain visible with protected Workbench delivery enabled.
 The dispatcher continues to depend only on the port, never on a concrete
 MessageFlow/tracker. Queued system preparation uses the same context instance.
+
+BotJoined reads recent raw history as the newly joined Bot, not the driver;
+read failure omits history without falling back to group.messages. Its private
+context points to the optional CLI brief pull. It does not generate summaries,
+await a model or guarantee a join initialization barrier.

@@ -8,7 +8,7 @@ owners: [bcs]
 ## 审批范围
 
 2026-10-20 用户批准先实现“Evidence 持续在线生成与人类可读纪要实时展现”。
-本次 approval 仅涵盖下文 A 与用户纪要切片；Bot 显式摘要、自动入群投递仍为待评审后续项。
+最初 approval 仅涵盖用户纪要切片；2026-10-21 用户追加批准接入 Bot 上文摘要。本轮实现 §6 的显式 prepare/pull 最小切片，自动入群投递及初始化 barrier 仍未实现。
 首轮为单实例、显式开启的 Chat 灰度原型；2026-10-21 用户追加批准先扩展 ManagerWorker 与 StateMachine，再启动店庆案例。运行限制与实际接口见 [implementation.md](implementation.md)。
 
 ## 1. 目标与范围
@@ -18,7 +18,7 @@ owners: [bcs]
 - 用户在会话进行中查看持续更新、前文稳定的 Markdown 纪要；
 - 中途加入的 Bot 获得其有权读取的历史摘要，并在摘要之后接收后续工作消息。
 
-本文件是接入设计；已批准范围见上节，Bot 路径仍待后续评审，不表示功能已经上线。不修改已验证的提示词、不重新比较纪要算法，也不将实验脚本直接放入消息路由。当前支持启用 canonical 持久化的 Chat、ManagerWorker 与 StateMachine Session，包括 Chat/MW 中的一次性状态机消息。每类沿用其历史读取的 owner / Human scope 规则；Direct A2A、旧 transcript fallback 仍不支持，不偷偷套用 Chat 权限。具体来源白名单及验证边界见 [collaboration-support.md](collaboration-support.md)。
+本文件是接入设计；已批准范围见上节，Bot 路径的实际范围见 [bot-brief.md](bot-brief.md)，不把设计中的自动投递描述为已经上线。不修改已验证的提示词、不重新比较纪要算法，也不将实验脚本直接放入消息路由。当前支持启用 canonical 持久化的 Chat、ManagerWorker 与 StateMachine Session，包括 Chat/MW 中的一次性状态机消息。每类沿用其历史读取的 owner / Human scope 规则；Direct A2A、旧 transcript fallback 仍不支持，不偷偷套用 Chat 权限。具体来源白名单及验证边界见 [collaboration-support.md](collaboration-support.md)。
 
 2026-10-20 已拉取的远端没有 `master`，默认分支为 `dev`。本次隔离分支 `feat/bcs-minutes-integration-20261020` 基于 `origin/dev` 的 `79c9bbfe323bbbe1f25a14011c80d269ed963cde`。源码证据见 [research.md](research.md)。
 

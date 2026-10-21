@@ -2,6 +2,14 @@ use clap::Subcommand;
 
 #[derive(Subcommand)]
 pub(super) enum SessionCommands {
+    /// Private Bot history summary. Poll pending with the returned --cutoff-seq.
+    Brief {
+        session: String,
+        #[arg(long)]
+        bot_id: Option<String>,
+        #[arg(long)]
+        cutoff_seq: Option<i64>,
+    },
     /// Create a new session under a group.
     ///
     /// The server assigns a random session id of the form `{group_id}:{8_hex}`.
