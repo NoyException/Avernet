@@ -6,7 +6,7 @@ use bcs_service_api::application::v1::{ApplicationError, AuthenticatedCaller, Id
 use crate::v1::common::{ApiState, Envelope, ErrorResponse, RequestId, IdentityPolicyMethodRouterExt, application_error_response, invalid_request};
 
 #[derive(Deserialize)]
-pub struct BriefQuery { pub bot_id: Option<String>, pub cutoff_seq: Option<i64> }
+pub struct BriefQuery { pub bot_id: Option<String>, pub cutoff_seq: Option<i64>, pub after_message_id: Option<String> }
 
 pub fn router() -> Router<ApiState> {
     Router::new().route("/sessions/{session_id}/bot-brief",
@@ -23,8 +23,12 @@ async fn run(state: ApiState, caller: AuthenticatedCaller, id: RequestId, sessio
     let input = ReadBotBrief { caller:principal, session_id:session, bot_id };
     let result = if prepare {
         if query.cutoff_seq.is_some() { return Err(invalid_request(&id,"Prepare fixes its own cutoff")); }
-        service.prepare(input).await
+        match query.after_message_id {
+            Some(message_id) => service.prepare_after(input, message_id).await,
+            None => service.prepare(input).await,
+        }
     } else {
+        if query.after_message_id.is_some() { return Err(invalid_request(&id,"after_message_id is POST-only")); }
         let cutoff = query.cutoff_seq.ok_or_else(|| invalid_request(&id,"cutoff_seq is required"))?;
         service.read(input,cutoff).await
     }.map_err(|e| application_error_response(&id,e))?;

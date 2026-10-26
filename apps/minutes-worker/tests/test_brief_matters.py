@@ -22,8 +22,11 @@ class MatterBriefTests(unittest.TestCase):
         self.assertEqual(parsed, obj['matters'])
         markdown = brief_matters.render(parsed)
         self.assertIn('## 样品测试与放行', markdown)
-        self.assertIn('测试已通过，审批未完成。 [S1, S2]', markdown)
-        self.assertIn('待负责人审批放行。 [S2]', markdown)
+        self.assertIn('测试已通过，审批未完成。', markdown)
+        self.assertIn('待负责人审批放行。', markdown)
+        self.assertNotIn('S1', markdown)
+        self.assertNotIn('S2', markdown)
+        self.assertEqual(parsed[0]['summary']['refs'], ['S1', 'S2'])
 
     def test_empty_and_closed_matter_do_not_invent_remaining(self):
         self.assertEqual(brief_matters.parse_reply('{"matters":[]}', set()), [])
@@ -81,6 +84,9 @@ class MatterRuntimeTests(unittest.TestCase):
         self.assertEqual(len(model.calls), 2)
         self.assertEqual(store.row(KEY)['written'], 0)
         self.assertIn('## 预算确认', result['markdown'])
+        self.assertIn('供你进群后快速了解上文', result['markdown'])
+        self.assertIn('不代表对你的新指令或新增授权', result['markdown'])
+        self.assertNotIn('S1', result['markdown'])
         self.drain(runtime); self.assertEqual(len(model.calls), 2)
 
     def test_bad_matter_output_retries_without_falling_back_to_columns(self):

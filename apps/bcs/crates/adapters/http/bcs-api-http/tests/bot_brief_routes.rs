@@ -10,6 +10,8 @@ use register_support::test_state;
 #[path = "register_support/requests.rs"]
 mod requests;
 use requests::{bare_request, response_json};
+#[path = "register_support/authenticated_requests.rs"]
+mod authenticated_requests;
 
 struct UnusedRegister;
 #[async_trait]
@@ -73,4 +75,34 @@ async fn openapi_target_route_still_requires_signed_gateway_identity() {
     let mut req=bare_request("POST","/openapi/v1/collaboration/sessions/g%3As/bot-brief?bot_id=bot-a");
     req.headers_mut().insert("authorization","Bearer test-bot".parse().unwrap());
     assert_eq!(app().oneshot(req).await.unwrap().status(),StatusCode::UNAUTHORIZED);
+}
+
+struct Preview;
+#[async_trait]
+impl BotBriefService for Preview {
+    async fn prepare(&self,_:ReadBotBrief)->Result<BotBrief,ApplicationError>{unreachable!()}
+    async fn prepare_after(&self,q:ReadBotBrief,id:String)->Result<BotBrief,ApplicationError>{
+        assert_eq!(q.session_id,"g:s");assert_eq!(q.bot_id,"bot-a");assert_eq!(id,"message-1");
+        Ok(BotBrief{bot_id:q.bot_id,cutoff_seq:3,status:"pending".into(),protocol:BOT_BRIEF_PROTOCOL.into(),..Default::default()})
+    }
+    async fn read(&self,_:ReadBotBrief,_:i64)->Result<BotBrief,ApplicationError>{unreachable!()}
+}
+#[tokio::test]
+async fn signed_gateway_historical_preview_dispatches_marker_and_is_no_store() {
+    let state=test_state(Arc::new(UnusedRegister)).with_bot_brief_service(Arc::new(Preview));
+    let req=authenticated_requests::authenticated_request("POST",
+        "/openapi/v1/collaboration/sessions/g%3As/bot-brief?bot_id=bot-a&after_message_id=message-1",serde_json::json!({}));
+    let response=bcs_api_http::router(state).oneshot(req).await.unwrap();
+    assert_eq!(response.status(),StatusCode::OK);assert_eq!(response.headers()["cache-control"],"no-store");
+    let body=response_json(response).await;assert_eq!(body["data"]["cutoff_seq"],3);assert_eq!(body["data"]["status"],"pending");
+}
+#[tokio::test]
+async fn historical_preview_rejects_conflicting_or_get_marker_arguments() {
+    for (method,query) in [("POST","bot_id=bot-a&after_message_id=message-1&cutoff_seq=3"),
+                           ("GET","bot_id=bot-a&after_message_id=message-1&cutoff_seq=3")] {
+        let state=test_state(Arc::new(UnusedRegister)).with_bot_brief_service(Arc::new(Preview));
+        let req=authenticated_requests::authenticated_request(method,
+            &format!("/openapi/v1/collaboration/sessions/g%3As/bot-brief?{query}"),serde_json::json!({}));
+        assert_eq!(bcs_api_http::router(state).oneshot(req).await.unwrap().status(),StatusCode::BAD_REQUEST);
+    }
 }

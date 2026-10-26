@@ -859,3 +859,6 @@ async fn last_activity_in_group_repo_failure_is_not_swallowed_into_empty_map() {
 
 #[path = "tests/minutes.rs"]
 mod minutes;
+
+#[path = "tests/minutes_reference.rs"]
+mod minutes_reference;

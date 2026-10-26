@@ -3,12 +3,16 @@ import { Spin } from '@/components/ui/Spin';
 import { WORKSPACE_RIGHT_PANEL_LAYOUT } from '@/components/Workspace/workspacePanelLayout';
 import { useSessionMinutes } from '@/pages/Workspace/hooks/useSessionMinutes';
 import { X } from 'lucide-react';
+import { useState } from 'react';
+import type { ParticipantView } from '@/domain/collaboration';
+import { BotBriefDebug } from './BotBriefDebug';
 import { ResizableWorkspaceSidebar } from '../ResizableWorkspaceSidebar';
 import { MinutesMarkdown } from './MinutesMarkdown';
 
-export function SessionMinutesSidebar({ sessionId, actor, onClose }: {
-  sessionId: string; actor: string; onClose: () => void;
+export function SessionMinutesSidebar({ sessionId, actor, participants, onClose }: {
+  sessionId: string; actor: string; participants: ParticipantView[]; onClose: () => void;
 }) {
+  const [debug, setDebug] = useState(false);
   const { data, error, loading, start } = useSessionMinutes(sessionId, actor);
   return (
     <ResizableWorkspaceSidebar ariaLabel="实时纪要面板" side="right" onDismiss={onClose}
@@ -23,6 +27,8 @@ export function SessionMinutesSidebar({ sessionId, actor, onClose }: {
           <Button variant="outline" disabled={loading} onClick={() => void start()}>
             {loading ? <Spin className="py-0" /> : null}开启 / 续期（30分钟）
           </Button>
+          <Button variant="ghost" onClick={() => setDebug(!debug)} aria-expanded={debug}>调试：Bot入群摘要</Button>
+          {debug ? <BotBriefDebug sessionId={sessionId} participants={participants} /> : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
           {data ? (
             <div className="text-xs text-muted-foreground" aria-live="polite">

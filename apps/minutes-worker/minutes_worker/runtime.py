@@ -4,7 +4,8 @@ import json
 from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
-from .prompts import Message, build_extract_messages
+from .prompts import Message
+from . import reference
 from .model import retry
 from .store import encode
 from .markdown_units import structural_plan
@@ -54,14 +55,17 @@ def writer_input(key, row, doc, updates, active):
 
 
 class Runtime:
-    def __init__(self, store, model, sleep=None):
+    def __init__(self, store, model, sleep=None, extraction_policy=reference.LEGACY):
         self.store, self.model = store, model
+        self.extraction_policy = extraction_policy
         self.retry_args = {} if sleep is None else {'sleep':sleep}
 
     def step(self, key):
         row = self.store.row(key)
         if not row or row['status'].startswith('failed'):
             return False
+        reference.bind(self.store, key, self.extraction_policy)
+        row = self.store.row(key)
         with self.store.lock:
             job = self.store.db.execute('SELECT * FROM brief_jobs WHERE view_key=?', (key,)).fetchone()
         if job:
@@ -109,27 +113,30 @@ class Runtime:
             return False
 
     def _extract(self,key,row,events):
-        lanes = defaultdict(list)
-        for e in events:
-            lanes[e['lane']].append(e)
+        # Continuous runs let a later run see every earlier authorized source,
+        # including sources inside this bounded batch. V2/legacy stay reproducible.
+        groups = []
+        if row['extraction_policy'] == reference.CONTIGUOUS:
+            previous = None
+            for e in events:
+                group = (e['lane'], tuple(e.get('reference_readers', [])))
+                if group != previous:
+                    groups.append([])
+                groups[-1].append(e)
+                previous = group
+        else:
+            lanes = defaultdict(list)
+            for e in events:
+                group = (e['lane'],tuple(e.get('reference_readers', []))) if row['extraction_policy'] == reference.CANDIDATE else e['lane']
+                lanes[group].append(e)
+            groups = list(lanes.values())
         evidences = []
-        for lane,focus in lanes.items():
-            with self.store.lock:
-                rows = self.store.db.execute('SELECT data FROM sources WHERE view_key=? AND lane=? AND seq<? ORDER BY seq DESC LIMIT 10',
-                                             (key,lane,focus[0]['seq'])).fetchall()
-            refs = []
-            size = 0
-            for r in rows:
-                e = json.loads(r[0])
-                size += len(e['text'].encode())
-                if size > 32768:
-                    break
-                refs.append(e)
-            refs.reverse()
+        for focus in groups:
+            refs = reference.select(self.store, key, focus, row['extraction_policy'])
             def event(e):
                 return SimpleNamespace(event_id=e['event_id'],seq=e['seq'],speaker=e['speaker'],
                                        text=e['text'],occurred_at=__import__('datetime').datetime.fromtimestamp(e['occurred_at']/1000,__import__('datetime').timezone.utc).isoformat())
-            messages = build_extract_messages(key,[event(e) for e in focus],[event(e) for e in refs])
+            messages = reference.messages(key,[event(e) for e in focus],[event(e) for e in refs],row['extraction_policy'])
             evidences.extend(retry(self.model,messages,lambda text:parse_evidence(text,focus,refs),**self.retry_args))
         evidences.sort(key=lambda e:e['source_seq'])  # stable order within a source
         with self.store.lock,self.store.db:

@@ -158,6 +158,7 @@ it('未选会话时会话 ID 胶囊与会话级图标钮隐藏，群名/计数�
   expect(screen.queryByRole('button', { name: '复制会话 ID' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '管理会话' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '历史消息' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '实时纪要' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '会话文件' })).not.toBeInTheDocument();
   // 群级能力保留：分享协作群与管理协作群；副屏与会话无关恒渲染。
   expect(screen.getByRole('button', { name: '分享协作群' })).toBeInTheDocument();
@@ -231,7 +232,7 @@ it('会话摘要驱动头像和人数，不替代完整成员信息的加入状�
   expect(screen.getByRole('status')).toHaveTextContent('未加入当前会话');
 });
 
-it('右侧图标将共享信息放在历史消息和会话文件之间', () => {
+it('右侧图标将共享信息和实时纪要放在历史消息和会话文件之间', () => {
   const onTogglePanel = jest.fn();
   render(<GroupHeader {...buildProps({ onTogglePanel })} />);
 
@@ -245,6 +246,7 @@ it('右侧图标将共享信息放在历史消息和会话文件之间', () => {
     'lucide-sliders-horizontal',
     'lucide-history',
     'lucide-layers',
+    'lucide-file-text',
     'lucide-folder-open',
     'lucide-monitor',
   ]);
@@ -258,6 +260,8 @@ it('右侧图标将共享信息放在历史消息和会话文件之间', () => {
 
   fireEvent.click(screen.getByRole('button', { name: '历史消息' }));
   expect(onTogglePanel).toHaveBeenCalledWith('history');
+  fireEvent.click(screen.getByRole('button', { name: '实时纪要' }));
+  expect(onTogglePanel).toHaveBeenCalledWith('minutes');
 });
 
 it('收藏按钮跟随 favorites 模型：收藏态填充、点击透传、无会话禁用', () => {

@@ -33,6 +33,12 @@ class Store:
                 PRIMARY KEY(view_key,ordinal));
         """)
 
+        # Additive policy binding: never relabel already extracted Evidence.
+        columns = {r[1] for r in self.db.execute('PRAGMA table_info(views)')}
+        with self.db:
+            if 'extraction_policy' not in columns:
+                self.db.execute("ALTER TABLE views ADD COLUMN extraction_policy TEXT NOT NULL DEFAULT ''")
+                self.db.execute("UPDATE views SET extraction_policy='same-lane-v1' WHERE extracted>0")
         self.init_briefs()
 
     def init_briefs(self):
@@ -74,6 +80,10 @@ class Store:
                 raise ValueError('Invalid source order')
             if any(not isinstance(e[k], str) or not e[k] for k in ('event_id','speaker','text','lane')):
                 raise ValueError('Invalid source')
+            readers = e.get('reference_readers', [])
+            if (not isinstance(readers, list) or any(not isinstance(i, str) or not i for i in readers)
+                    or len(set(readers)) != len(readers)):
+                raise ValueError('Invalid trusted Reference readers')
             if len(e['text'].encode()) > 32768:
                 raise ValueError('Source exceeds limit')
             previous = e['seq']
