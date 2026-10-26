@@ -106,3 +106,16 @@ Character-only is retained as the next experiment's main candidate, not deployed
 important-point memory pass25→27/29 atomic and22→27/29 matter, but BCS-02 conditions
 still miss and answer simplification persists. Both frozen BCS relation sets are
 empty; no Relation benefit is claimed. See retrieval-budget-ablation/decision.md.
+
+## View-local Fact/Relation foundation candidate (2026-10-26)
+
+fact_relations.py is an opt-in pure protocol candidate, not a runtime pipeline.
+Start with visible_snapshot BEFORE any merging; do not project a global cluster
+through hidden members. Whole-Evidence equivalence only, preserve all members and
+singletons. Relations carry both-endpoint basis, explicit source order and short
+scope in separate fact-relation-candidate-v1; never silently downcast to legacy
+retrieval-snapshot-v1 or discard scopes. No live database, API, writer or default changes.
+Real two-grain experiment found3 important overmerges in the original atomic arm,
+1 safe merge in matter-v1, and zero real BCS relations despite supplying originals.
+Moving Fact IDs inline did not improve relations. Neither candidate is promoted;
+P3 is deferred. See fact-relation-foundation/decision.md and separate local report.
