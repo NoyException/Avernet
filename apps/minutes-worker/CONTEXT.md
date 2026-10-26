@@ -67,3 +67,12 @@ reference budgets, chronological processing and fixed/editable mechanics remain
 unchanged. The paired runner binds both prompt hashes and can select explicit
 writer prompts per arm. Old and refined Evidence remain available for a later
 permission-filtered retrieval comparison; no retrieval/Fact feature is added here.
+
+
+Stage-v2 decision: retain the v1 extraction AND writer assets (dc8b8aed6).
+The paired real-model refinement lost important BCS-02 findings and added a
+BCS-06 protocol failure. A separate byte-identical frozen-Evidence writer
+comparison reduced erasure/stale waiting in some cases, but introduced an
+identity attribution error. Stage-v2 prompts remain reproducible at 9f2d14240;
+no online default or service changed. See the experiment decision and retrieval
+comparison design in docs/specs/2026-10-26-matter-stage-refinement/.
