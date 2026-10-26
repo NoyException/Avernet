@@ -3,7 +3,7 @@
   "extraction": "Focus5 / Reference10; no Fact or Relation calls in this slice",
   "writer": "stateless complete editable tail with matched generic example",
   "window_lines": 12,
-  "writer_system_sha256": "aa39d92dcddb7e7aaface90a01489cdd6a6a7faf57d43d79a32261b0be5d369f",
+  "writer_system_sha256": "3c24f8a037c2a1da260ddc6fb369389a404df01ef2e9dc8edb4ae93a68935b61",
   "extraction_origin_sha256": "3937309846d41c1d63237f672131133258fb035d97821eddf8eac308c85ec5e1",
   "markdown_units_sha256": "d3d357d2d53265f3dde4ba687f5f9785bc097a0df2558c789e2e37b184ad1a23",
   "origin": "minutes-verify experimental selected Focus5 and example_tail full writer; runtime adapted for bounded online ingestion",
@@ -19,7 +19,7 @@
     "balanced-source-v2": {
       "status": "retained_pre_change_candidate_and_rollback",
       "window": "latest 10 host-safe references plus older same-lane to 5; at most 15",
-      "system_sha256": "e0c4e5b87d2e279739cad43a2e24c8c7b0a4b838784044989782f828f20ebce2",
+      "system_sha256": "1ea7eb97173e8705da014360bfee178f8859584f261c4c39b2a979f166398859",
       "reference_body_bytes": 32768,
       "search_horizon_sources": 200,
       "host_reader_participants_max": 64,
@@ -34,7 +34,7 @@
     "balanced-contiguous-v3": {
       "status": "selected_for_local_waic_demo",
       "window": "latest 10 host-safe references plus older same-lane to 5; at most 15",
-      "system_sha256": "e0c4e5b87d2e279739cad43a2e24c8c7b0a4b838784044989782f828f20ebce2",
+      "system_sha256": "1ea7eb97173e8705da014360bfee178f8859584f261c4c39b2a979f166398859",
       "reference_body_bytes": 32768,
       "search_horizon_sources": 200,
       "host_reader_participants_max": 64,
@@ -51,9 +51,9 @@
   "main_candidate": "balanced-contiguous-v3",
   "demo_extraction_policy": "balanced-contiguous-v3",
   "experiment": {
-    "id": "independent-matters-stage-v2",
-    "baseline_commit": "dc8b8aed6",
+    "id": "independent-matters-v1",
+    "baseline_commit": "96510d177",
     "status": "experimental_branch_only_not_deployed",
-    "change": "Extraction NEW-stage discipline and stage-aware writer prompts; no runtime/schema changes"
+    "change": "Extraction prompt only; unchanged four types and all runtime/writer behavior"
   }
 }
