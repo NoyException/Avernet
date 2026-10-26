@@ -39,3 +39,30 @@ class MatterExperimentTests(unittest.TestCase):
             self.assertIn(word,text)
         for case_word in ('星河','山海','S型','世界杯','BCS-'):
             self.assertNotIn(case_word,text)
+
+    def test_offline_lanes_follow_visibility_not_speaker_and_do_not_invent_readers(self):
+        from prepare_matter_inputs import normalize
+        common=dict(text='事项',occurred_at='2026-10-26T10:00:00+08:00')
+        events=[dict(common,event_id='a',seq=1,speaker='Alice',visibility={'kind':'public'}),
+                dict(common,event_id='b',seq=2,speaker='Bob',visibility={'kind':'public'}),
+                dict(common,event_id='c',seq=3,speaker='Alice',visibility={'kind':'named','to':['Bob']})]
+        result=normalize('fixture','fixture',events,'fixture')
+        self.assertEqual(result['sources'][0]['lane'],result['sources'][1]['lane'])
+        self.assertNotEqual(result['sources'][0]['lane'],result['sources'][2]['lane'])
+        self.assertNotIn('reference_readers',result['sources'][0])
+        self.assertEqual(json.loads(result['sources'][2]['lane'])[2]['to'],['Alice','Bob'])
+
+    def test_report_excludes_failed_stream_from_ne_but_keeps_execution_and_cost(self):
+        from report_matter_extraction import aggregate
+        base=dict(calls=2,extraction_calls=1,writer_calls=1,evidence=1,
+                  final_characters=100,evidence_content_characters=10,
+                  parser_discarded_candidates=0,invalid_extraction_attempts=0,
+                  response_errors=0,input_message_bytes=50,erasure_characters=10)
+        rows=[dict(name='bcs-01',arm='baseline',metrics=dict(base,status='complete')),
+              dict(name='bcs-03',arm='baseline',metrics=dict(base,status='failed_model_or_protocol',
+                   erasure_characters=900))]
+        result=aggregate(rows)[0]
+        self.assertEqual((result['streams'],result['complete']),(2,1))
+        self.assertEqual(result['calls'],4)
+        self.assertEqual(result['complete_only']['calls'],2)
+        self.assertEqual(result['micro_NE_char'],0.1)
