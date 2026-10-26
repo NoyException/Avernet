@@ -66,3 +66,29 @@ class MatterExperimentTests(unittest.TestCase):
         self.assertEqual(result['calls'],4)
         self.assertEqual(result['complete_only']['calls'],2)
         self.assertEqual(result['micro_NE_char'],0.1)
+
+    def test_writer_variant_uses_production_runtime_and_is_bound_to_resume(self):
+        item=dict(name='writer-fixture',session_id='fixture',head=1,
+                  origin='unit fixture',sources=[event(1)])
+        with tempfile.TemporaryDirectory() as output:
+            model=Script([extraction('m1'),'BODY:\n## 进展\n已汇报预算5元'])
+            with patch('compare_matter_extraction_real.Model',return_value=model):
+                row=replay(item,'candidate','extract',('unused','unused','unused'),
+                           output,writer_system='writer variant')
+            self.assertEqual(model.calls[1][0].content,'writer variant')
+            self.assertEqual(row['metrics']['writer_calls'],1)
+            self.assertEqual(row['metrics']['final_characters'],len('## 进展\n已汇报预算5元'))
+            with self.assertRaisesRegex(ValueError,'another experiment'):
+                replay(item,'candidate','extract',('unused','unused','unused'),
+                       output,writer_system='other writer')
+
+    def test_refinement_keeps_generic_example_and_bounded_prompts(self):
+        root=Path(__file__).parents[1]/'minutes_worker'
+        extract=(root/'extract_source_complete.txt').read_text()
+        writer=(root/'writer_system.txt').read_text()
+        self.assertLess(len(extract),3000)
+        self.assertLess(len(writer),3350)
+        self.assertIn('示例输入：',writer)
+        self.assertIn('示例输出：\nBODY:',writer)
+        self.assertIn('条件',writer)
+        self.assertNotIn('BCS-',writer)

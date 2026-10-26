@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
-from minutes_worker import reference
+from minutes_worker import reference, runtime as runtime_module
+import analyze_reference_pipeline as analysis_module
 from minutes_worker.model import Model
 from minutes_worker.runtime import Runtime, WRITER_SYSTEM
 from minutes_worker.store import Store
@@ -19,13 +20,13 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def replay(item, arm, system, config, output):
+def replay(item, arm, system, config, output, writer_system=WRITER_SYSTEM):
     destination = Path(output) / arm / (item['name'] + '.json')
     destination.parent.mkdir(parents=True, exist_ok=True)
     input_hash = digest(json.dumps(item, sort_keys=True))
     if destination.exists():
         old = json.loads(destination.read_text())
-        if old['prompt_sha256'] != digest(system) or old['input_sha256'] != input_hash:
+        if old['prompt_sha256'] != digest(system) or old['input_sha256'] != input_hash or old.get('writer_sha256') != digest(writer_system):
             raise ValueError('Existing output belongs to another experiment')
         return dict(name=item['name'], arm=arm, metrics=old['metrics'])
     key = digest(item['name'])  # Identical IDs and visible report ID across arms.
@@ -44,7 +45,8 @@ def replay(item, arm, system, config, output):
             raise RuntimeError('Bounded processing did not drain')
         try:
             # Test composition root; process isolation prevents cross-arm globals.
-            with patch.object(reference, 'SYSTEM', system):
+            with (patch.object(reference, 'SYSTEM', system),
+                  patch.object(runtime_module, 'WRITER_SYSTEM', writer_system)):
                 head = item['head']
                 for after in range(0, head, 5):
                     end = min(after + 5, head)
@@ -60,17 +62,19 @@ def replay(item, arm, system, config, output):
                     drain()
             final = store.response(key)
             result = dict(name=item['name'], actor='human-full-offline', arm=arm,
-                prompt_sha256=digest(system), input_sha256=input_hash, sources=item['sources'],
+                prompt_sha256=digest(system), writer_sha256=digest(writer_system),
+                input_sha256=input_hash, sources=item['sources'],
                 origin=item['origin'], evidence=store.evidence(key, limit=10001),
                 checkpoints=checkpoints, final=final, calls=audit.calls)
             result['metrics'] = dict(calls=len(audit.calls), human_pipeline_calls=len(audit.calls),
                 response_errors=sum('error_type' in c for c in audit.calls),
                 input_message_bytes=sum(len(json.dumps(c['messages'], ensure_ascii=False).encode()) for c in audit.calls),
                 model_seconds=round(sum(c['seconds'] for c in audit.calls), 3))
-            result['metrics'] = measure(result)
+            with patch.object(analysis_module, 'WRITER_SYSTEM', writer_system):
+                result['metrics'] = measure(result)
             result['metrics'].update(
                 extraction_calls=sum(c['messages'][0]['content'] == system for c in audit.calls),
-                writer_calls=sum(c['messages'][0]['content'] == WRITER_SYSTEM for c in audit.calls),
+                writer_calls=sum(c['messages'][0]['content'] == writer_system for c in audit.calls),
                 evidence_content_characters=sum(len(e['statement'])+len(e['detail'] or '') for e in result['evidence']),
                 fixed_prefix_monotonic=all(b['fixed_markdown'].startswith(a['fixed_markdown'])
                     for a,b in zip(checkpoints,checkpoints[1:])),
@@ -98,18 +102,21 @@ def run(args):
         raise ValueError('Duplicate input names')
     prompts = dict(baseline=Path(args.baseline_prompt).read_text().strip(),
                    candidate=Path(args.candidate_prompt).read_text().strip())
+    writers = {arm:Path(path).read_text() if path else WRITER_SYSTEM
+               for arm,path in [('baseline',args.baseline_writer),('candidate',args.candidate_writer)]}
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     dump(output/'input.json', items)
     dump(output/'run-manifest.json', dict(model=model.model, policy=reference.CONTIGUOUS,
         rounds=1, prompt_sha256={k:digest(v) for k,v in prompts.items()},
-        input_sha256=digest(json.dumps(items, sort_keys=True)), writer_sha256=digest(WRITER_SYSTEM),
+        input_sha256=digest(json.dumps(items, sort_keys=True)), writer_sha256={k:digest(v) for k,v in writers.items()},
         scope='Offline paired replay; not a deployment E2E'))
     for arm, system in prompts.items():
         (output/(arm+'-prompt.txt')).write_text(system+'\n')
+        (output/(arm+'-writer.txt')).write_text(writers[arm])
     rows = []
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        tasks = [pool.submit(replay,item,arm,system,config,str(output))
+        tasks = [pool.submit(replay,item,arm,system,config,str(output),writers[arm])
                  for index,item in enumerate(items)
                  for arm,system in (list(prompts.items()) if index%2 == 0 else list(prompts.items())[::-1])]
         for task in as_completed(tasks):
@@ -122,5 +129,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     for key in ('input','env-file','output','baseline-prompt','candidate-prompt'):
         p.add_argument('--'+key, required=True)
+    p.add_argument('--baseline-writer')
+    p.add_argument('--candidate-writer')
     p.add_argument('--workers',type=int,default=4)
     raise SystemExit(run(p.parse_args()))
