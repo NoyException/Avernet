@@ -76,3 +76,19 @@ comparison reduced erasure/stale waiting in some cases, but introduced an
 identity attribution error. Stage-v2 prompts remain reproducible at 9f2d14240;
 no online default or service changed. See the experiment decision and retrieval
 comparison design in docs/specs/2026-10-26-matter-stage-refinement/.
+
+## Opt-in history retrieval prototype (2026-10-26)
+
+retrieval.py is a pure, snapshot-bound lexical retrieval library; it is NOT wired
+into Runtime, the HTTP server, BCS routing or live Bot tools. Two local entry
+points (RetrievalTurn.automatic/search_history) share projection, relation closure,
+whole-group budgets and chronological rendering. The caller/host owns grants,
+cutoff, contiguous processed position and actually visible context. No lane ACL
+inference, database reads, persistent cache, vector service or model judge.
+
+retrieval-snapshot-v1 accepts Fact members and source-supported Relation basis.
+Legacy free-text-only relations fail validation rather than gaining implicit
+visibility. Global Fact representative text/embeddings are never consumed.
+Use rendered_context, not diagnostic payload(), as the model-visible memory;
+the payload is for host/debug tooling. Conservative context dependencies must
+also be authorized. See docs/specs/2026-10-26-retrieval-injection/implementation.md.
