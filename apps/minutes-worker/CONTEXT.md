@@ -92,3 +92,17 @@ visibility. Global Fact representative text/embeddings are never consumed.
 Use rendered_context, not diagnostic payload(), as the model-visible memory;
 the payload is for host/debug tooling. Conservative context dependencies must
 also be authorized. See docs/specs/2026-10-26-retrieval-injection/implementation.md.
+
+## Frozen retrieval budget ablation (2026-10-26)
+
+Budget.max_groups=None is an intentional opt-in character-only group policy,
+exposed by --no-group-limit (mutually exclusive with --max-groups). It does NOT
+remove character/whole-component/visibility/expansion safety constraints. The
+library and CLI defaults remain5; live extraction, writing and Bot injection are
+unchanged. compare_retrieval_budget_real.py freezes the prior9 paired snapshots
+and29 source-grounded query points before36 new answers. report_retrieval_budget.py
+recomputes request/input/core hashes and requires explicit manual per-point grades.
+Character-only is retained as the next experiment's main candidate, not deployed:
+important-point memory pass25→27/29 atomic and22→27/29 matter, but BCS-02 conditions
+still miss and answer simplification persists. Both frozen BCS relation sets are
+empty; no Relation benefit is claimed. See retrieval-budget-ablation/decision.md.

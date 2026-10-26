@@ -47,3 +47,25 @@ class RetrievalExperimentTests(unittest.TestCase):
         with patch('minutes_worker.model.time.sleep'):
             with self.assertRaises(RuntimeError):infer_relations(s,model)
         self.assertEqual(len(model.calls),3)
+
+    def test_budget_runner_binds_policy_and_keeps_prompt_and_sources(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from compare_retrieval_budget_real import replay
+        from test_retrieval import fixture
+        s=fixture(tuple('legacy_v1 '+str(i) for i in range(8)),())
+        records=[]
+        with tempfile.TemporaryDirectory() as folder:
+            for policy in ('five','chars'):
+                model=Script(['预算报告'])
+                with patch('compare_retrieval_budget_real.Model',return_value=model):
+                    r=replay('fixture','atomic',policy,'legacy_v1',s,('x','y','z'),Path(folder),{'code':'frozen'})
+                self.assertEqual(r['status'],'complete');records.append((r,model.calls))
+            self.assertEqual(records[0][0]['snapshot_sha256'],records[1][0]['snapshot_sha256'])
+            self.assertEqual(records[0][1][0][0],records[1][1][0][0])
+            self.assertEqual(len(records[0][0]['memory']['groups']),5)
+            self.assertEqual(len(records[1][0]['memory']['groups']),8)
+            with self.assertRaisesRegex(ValueError,'another experiment'):
+                replay('fixture','atomic','five','legacy_v1',s,('x','y','z'),Path(folder),{'code':'changed'})

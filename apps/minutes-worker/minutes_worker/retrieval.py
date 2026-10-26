@@ -105,7 +105,7 @@ def retrieve(snapshot: Snapshot, query: str, budget: Budget = Budget()) -> Resul
             source_fact_id=r.source_fact_id,target_fact_id=r.target_fact_id,
             source_evidence_ids=list(selected[r.source_fact_id]),target_evidence_ids=list(selected[r.target_fact_id]),
             basis_evidence_ids=list(r.basis_evidence_ids)) for r in sorted(edges,key=lambda x:x.relation_id)])
-        if len(groups)>=budget.max_groups:
+        if budget.max_groups is not None and len(groups)>=budget.max_groups:
             limits.append('group_limit');continue
         # Reserve the incomplete notice even when this is the first omitted group.
         prospective=render(snapshot,groups+[group],evs,sources,True)
