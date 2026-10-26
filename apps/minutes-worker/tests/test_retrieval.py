@@ -180,3 +180,20 @@ class RetrievalContractTests(unittest.TestCase):
             bad=subprocess.run(base,capture_output=True,text=True,env=env)
             self.assertEqual(bad.returncode,1);self.assertEqual(json.loads(bad.stdout)['status'],'failed')
             self.assertNotIn('do_not_echo',bad.stdout)
+
+    def test_character_only_budget_does_not_have_an_implicit_count_cap(self):
+        s=fixture(tuple(f'legacy_v1 record{i}' for i in range(8)),())
+        capped=retrieve(s,'legacy_v1',Budget(max_chars=3000))
+        uncapped=retrieve(s,'legacy_v1',Budget(max_chars=3000,max_groups=None))
+        self.assertEqual(len(capped.groups),5);self.assertIn('group_limit',capped.limits)
+        self.assertEqual(len(uncapped.groups),8);self.assertNotIn('group_limit',uncapped.limits)
+        self.assertLessEqual(len(uncapped.rendered_context),3000)
+        short=retrieve(s,'legacy_v1',Budget(max_chars=300,max_groups=None))
+        self.assertIn('character_limit',short.limits)
+        self.assertLessEqual(len(short.rendered_context),300)
+
+    def test_no_group_limit_keeps_relation_and_safety_constraints(self):
+        r=retrieve(fixture(),'legacy_v1',Budget(max_groups=None,max_chars=120))
+        self.assertEqual(r.status,'incomplete');self.assertNotIn('40元',r.rendered_context)
+        for invalid in (0,-1,51,False,1.5,'none'):
+            with self.assertRaises(ValueError):Budget(max_groups=invalid).validate()

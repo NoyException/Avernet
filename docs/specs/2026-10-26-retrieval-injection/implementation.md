@@ -116,3 +116,13 @@ PYTHONPATH=apps/minutes-worker python3.12 apps/minutes-worker/tests/compare_retr
 首轮逻辑时间校验、同源Evidence随机ID排序和主动工具误传调试payload的问题及其修正均有归档。8份因排序改变的请求重新运行，58份逐字等价请求复用；主动工具改为只传正文后13例重跑，旧结果不覆盖、不计正式结果。没有按回答好坏挑选输出。
 
 本轮未运行BCS Rust/前端及全栈E2E，因为没有改动或部署这些模块。原生工具注册、真实授权投影和在线轮次自动注入仍是后续集成工作，而非本轮声称完成的范围。
+
+## 后续：组数限制的单因素对照
+
+显式`Budget(max_groups=None)`或本地CLI的`--no-group-limit`可取消依据组数上限，
+其余字符、整组关系闭包、授权及展开安全约束不变；与`--max-groups`互斥。默认仍为5组。
+36份重新调用的配对回答与预先冻结29点核对结果见
+`../2026-10-26-retrieval-budget-ablation/decision.md`。
+该候选有明确检索保留收益，但没有升级线上默认，也不主张某种Evidence粒度全面获胜。
+报告入口脚本`tests/report_retrieval_budget.py <独立实验目录>`要求显式人工评分、重算
+渲染正文和实际请求hash，缺失评分不能默认通过。真实产物不提交仓库。

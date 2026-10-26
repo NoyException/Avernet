@@ -102,16 +102,18 @@ class Snapshot:
 @dataclass(frozen=True)
 class Budget:
     max_chars: int = 3000
-    max_groups: int = 5
+    max_groups: int | None = 5  # None intentionally means character budget only.
     max_nodes: int = 32
     max_edges: int = 64
     timeout_s: float = 2.0
 
     def validate(self):
         if any(type(x) is not int or x <= 0 for x in (
-                self.max_chars,self.max_groups,self.max_nodes,self.max_edges)):
+                self.max_chars,self.max_nodes,self.max_edges)):
             raise ValueError('Budget limits must be positive integers')
-        if self.max_nodes > 256 or self.max_edges > 1024 or self.max_groups > 50 or self.max_chars > 100000:
+        if self.max_groups is not None and (type(self.max_groups) is not int or not 1 <= self.max_groups <= 50):
+            raise ValueError('Group limit must be 1..50 or explicitly None')
+        if self.max_nodes > 256 or self.max_edges > 1024 or self.max_chars > 100000:
             raise ValueError('Budget exceeds local safety limits')
         if not isinstance(self.timeout_s,(float,int)) or not 0 < self.timeout_s <= 60:
             raise ValueError('Invalid retrieval timeout')
