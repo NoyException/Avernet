@@ -119,3 +119,16 @@ Real two-grain experiment found3 important overmerges in the original atomic arm
 1 safe merge in matter-v1, and zero real BCS relations despite supplying originals.
 Moving Fact IDs inline did not improve relations. Neither candidate is promoted;
 P3 is deferred. See fact-relation-foundation/decision.md and separate local report.
+
+## Direct Evidence relations candidate (2026-10-26)
+
+`evidence_relations.py` classifies one host-selected authorized Evidence pair,
+without constructing, consulting or emitting Fact clusters. Three relation classes
+(duplicates, scoped newer→older supersedes, scoped symmetric conflicts_with),
+plus none as a non-edge outcome. No mutation, collapse, propagation or online wiring.
+The fixed-pair real-model test found the BCS05 field correction in both grains,
+but whole-equivalence precision was only2/8 atomic and2/5 matter, with an additional
+matter false revision of an unresolved hypothesis. Preserve this structural candidate,
+not a default promotion. These selected-pair metrics are not discovery/graph recall;
+real conflict support is zero and synthetic results are separate. See
+`docs/specs/2026-10-26-evidence-direct-relations/` for protocol and decision.
