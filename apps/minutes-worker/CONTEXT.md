@@ -49,3 +49,13 @@ batch, then Evidence drains in source order. At most5 extraction calls per batch
 no extra model judge or DB-source access. Paired22-stream real-model experiment
 selected v3 for the opt-in WAIC demo, retaining v2 for rollback; the generic server
 default stays legacy and existing views keep their stored policy.
+
+## Independent-matter prompt experiment (2026-10-26)
+
+This experiment branch changes only extract_source_complete.txt: separate independently
+updatable matters and completion states, keep conditions with actions, and make
+statements substantive. Four Evidence types, citation validation, visibility,
+Focus/reference budgets, full-tail writer and fixed N12 behavior are unchanged.
+Not deployed or promoted. Baseline snapshot commit: 96510d177. Opt-in
+compare_matter_extraction_real.py runs frozen inputs in isolated arm processes,
+records actual requests/replies and uses the unchanged production Runtime.
