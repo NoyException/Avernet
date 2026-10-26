@@ -10,8 +10,44 @@
   "bot_brief": {
     "protocol": "matter-handover-v1",
     "structure": "matters: subject, summary(text/refs), remaining(text/refs)[]",
-    "system_sha256": "33f818d830e34d5c2765bfc014522abb4471753a3e591a54ee956ec08e162105",
+    "system_sha256": "333f7bb07aad39073d2691c4883fb42c9dec93383d9f7d76dda543d22cacf5bc",
     "generation": "one-shot over source-ordered authorized Evidence; no Fact/Relation/judge",
     "legacy": "handover-v1 jobs retain their original protocol"
-  }
+  },
+  "extraction_default": "same-lane-v1",
+  "extraction_candidates": {
+    "balanced-source-v2": {
+      "status": "retained_pre_change_candidate_and_rollback",
+      "window": "latest 10 host-safe references plus older same-lane to 5; at most 15",
+      "system_sha256": "2f35dfb4396fa59a26ed4a6ec814a8dcd1017dc12e78100b5f909d6f3f97ecb5",
+      "reference_body_bytes": 32768,
+      "search_horizon_sources": 200,
+      "host_reader_participants_max": 64,
+      "legacy": "missing trusted readers -> same lane; already processed views retain their bound policy",
+      "decision_report": "reference-integrated-20261022",
+      "host_supported_strategies": [
+        "manager_worker",
+        "state_machine"
+      ],
+      "chat": "same-lane fallback; broader Chat readers deferred until batch join-window port"
+    },
+    "balanced-contiguous-v3": {
+      "status": "selected_for_local_waic_demo",
+      "window": "latest 10 host-safe references plus older same-lane to 5; at most 15",
+      "system_sha256": "2f35dfb4396fa59a26ed4a6ec814a8dcd1017dc12e78100b5f909d6f3f97ecb5",
+      "reference_body_bytes": 32768,
+      "search_horizon_sources": 200,
+      "host_reader_participants_max": 64,
+      "legacy": "missing trusted readers -> same lane; already processed views retain their bound policy",
+      "decision_report": "reference-contiguous-20261022",
+      "host_supported_strategies": [
+        "manager_worker",
+        "state_machine"
+      ],
+      "chat": "same-lane fallback; broader Chat readers deferred until batch join-window port",
+      "grouping": "contiguous lane + trusted-reader runs inside Focus5; prior safe runs available as Reference"
+    }
+  },
+  "main_candidate": "balanced-contiguous-v3",
+  "demo_extraction_policy": "balanced-contiguous-v3"
 }

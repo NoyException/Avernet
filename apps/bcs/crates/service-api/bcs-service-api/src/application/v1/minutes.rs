@@ -18,6 +18,10 @@ pub struct MinutesSource {
     pub text: String,
     pub lane: String,
     pub occurred_at: u64,
+    /// Host-computed readers under the current membership/history policy. Missing
+    /// on legacy pages means same-lane-only; never infer readers from lane text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reference_readers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

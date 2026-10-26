@@ -10,6 +10,7 @@ async fn minutes_chat_projection_orders_and_skips_private_sources() {
     let page = service.minutes_sources(session_cmd("group-1",&session,Some("mgr")),0).await.unwrap();
     assert_eq!(page.events.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), vec!["public-one","public-two"]);
     assert_eq!(page.scanned_through_seq,3);
+    assert!(page.events.iter().all(|e|e.reference_readers.is_empty()), "Chat must not multiply per-reader join-window reads");
     assert!(page.events.windows(2).all(|p|p[0].seq<p[1].seq));
     let meta = service.minutes_sources(session_cmd("group-1",&session,Some("mgr")),-1).await.unwrap();
     assert!(meta.events.is_empty());
@@ -47,7 +48,7 @@ async fn minutes_empty_session_keeps_view_when_first_message_arrives() {
 use bcs_domain::{MessageAudience, MessageViewScope, MessageVisibilityDomain as Domain,
     STATE_MACHINE_OUTPUT_MESSAGE_TYPE, STATE_MACHINE_HUMAN_INPUT_RESPONSE_MESSAGE_TYPE};
 
-async fn business_row(repo: &MemoryMessageRepo, session: &str, sender: &str,
+pub(super) async fn business_row(repo: &MemoryMessageRepo, session: &str, sender: &str,
     owner: Option<&str>, domain: Domain, audience: MessageAudience,
     kind: &str, client: Option<&str>, text: &str) {
     repo.append_message(NewMessage {

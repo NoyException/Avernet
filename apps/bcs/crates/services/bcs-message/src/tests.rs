@@ -589,3 +589,6 @@ mod loop_output;
 
 #[path = "tests/minutes.rs"]
 mod minutes;
+
+#[path = "tests/minutes_reference.rs"]
+mod minutes_reference;

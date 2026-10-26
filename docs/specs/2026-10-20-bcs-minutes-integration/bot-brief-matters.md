@@ -98,3 +98,9 @@ PYTHONPATH=. python3.12 tests/compare_brief_matters_real.py \
 默认比较旧四栏目与当前事项版，各两轮，只发送显式合成用例。可显式加入只读 snapshot-db/cutoff-seq；snapshot-protocol 默认选 handover-v1，避免同截止点的新旧任务混淆。私有正文不得入库。
 首轮提示词保存在 tests/fixtures/brief_matters_candidate_initial.txt，当前提示词在 minutes_worker/brief_matters_system.txt。
 算法 SHA 记录在 algorithm.json。真实服务部署与回归结果记录于 validation.md；自动入群 barrier 仍未实现。
+
+## 2026-10-22 展示措辞调整
+
+事项版的 subject/text 使用自然语言，不输出内部 S 引用编号或 source_seq/cutoff_seq；引用仅保留在结构化 refs 与 references 中，Markdown 渲染不再附加 S 编号。不用字符串清洗删除正文中的类似编号，避免误删业务编号。开场改为说明这是帮助你进群后了解上文的历史聊天摘要，并明确授权范围与非新指令边界。摘要截点仍取请求的固定快照，不声称一定等于实际入群时刻。新生成结果采用新措辞，既有已存结果不改写。人类可读纪要与旧四栏目引用渲染不变。
+
+本轮验证：Worker 35 个单测通过；复用上一轮十组 BCS 加入节点的相同 sources/Evidence，以真实模型各生成一次，10 次请求均 ready，10/10 Markdown 未出现 S 数字编号、source_seq、cutoff_seq，结构化引用映射全部保留。没有语义修复或重抽取；BCS-06 仍残留旧上线等待状态，BCS-07 上游缺失不可能由本次展示修改补回。结果独立存于原实验目录 replay/bot-join-clean-text-20261022，不提交私有正文。未重启在线 Worker，旧快照不改写；未跑完整 Singlebox E2E。

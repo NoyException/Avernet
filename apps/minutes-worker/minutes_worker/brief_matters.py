@@ -45,7 +45,7 @@ def parse_reply(content, refs):
 
 def render(matters):
     def item_text(item):
-        return item['text'] + ' [' + ', '.join(item['refs']) + ']'
+        return item['text']
     blocks = []
     for matter in matters:
         lines = ['## ' + matter['subject'], '', item_text(matter['summary'])]

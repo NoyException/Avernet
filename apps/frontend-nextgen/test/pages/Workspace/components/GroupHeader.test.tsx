@@ -109,6 +109,7 @@ it('未选会话时会话 ID 胶囊与会话级图标钮隐藏，群名/计数�
   expect(screen.queryByRole('button', { name: '复制会话 ID' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '管理会话' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '历史消息' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '实时纪要' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '资源管理' })).not.toBeInTheDocument();
   // 群级能力保留：分享协作群与管理协作群；副屏与会话无关恒渲染。
   expect(screen.getByRole('button', { name: '分享协作群' })).toBeInTheDocument();
@@ -122,7 +123,7 @@ it('participants 缺失时计数回退 participantCount 单计数', () => {
   expect(screen.queryByLabelText(/ Bot$/)).not.toBeInTheDocument();
 });
 
-it('右侧六枚图标钮按 artboard-003 顺序：收藏/分享/会话管理/历史消息/资源管理/副屏', () => {
+it('右侧图标包含实时纪要，保留收藏/分享/会话管理/历史消息/资源管理/副屏顺序', () => {
   const onTogglePanel = jest.fn();
   render(<GroupHeader {...buildProps({ onTogglePanel })} />);
 
@@ -135,6 +136,7 @@ it('右侧六枚图标钮按 artboard-003 顺序：收藏/分享/会话管理/�
     'lucide-share2',
     'lucide-sliders-horizontal',
     'lucide-history',
+    'lucide-file-text',
     'lucide-folder-open',
     'lucide-monitor',
   ]);
@@ -148,6 +150,8 @@ it('右侧六枚图标钮按 artboard-003 顺序：收藏/分享/会话管理/�
 
   fireEvent.click(screen.getByRole('button', { name: '历史消息' }));
   expect(onTogglePanel).toHaveBeenCalledWith('history');
+  fireEvent.click(screen.getByRole('button', { name: '实时纪要' }));
+  expect(onTogglePanel).toHaveBeenCalledWith('minutes');
 });
 
 it('收藏按钮跟随 favorites 模型：收藏态填充、点击透传、无会话禁用', () => {

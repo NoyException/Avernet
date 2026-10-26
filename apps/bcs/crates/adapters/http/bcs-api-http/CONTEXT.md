@@ -132,3 +132,8 @@ Principals to BotBriefService. The native /api/v1/collaboration route, like
 bots/me, uses SelfBotBriefService to verify Bearer credentials and optional
 Actor selection; it does not trust unsigned Gateway headers. Both are no-store.
 No history, ownership or model policy lives in this adapter.
+
+OpenAPI bot-brief POST optionally accepts after_message_id for an explicit
+historical preview; GET keeps cutoff_seq and rejects the marker, POST rejects
+cutoff_seq. Transport forwards the marker only; application resolves source order
+and authorization. Native BotSelf API stays unchanged. Responses remain no-store.

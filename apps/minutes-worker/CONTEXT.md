@@ -26,3 +26,26 @@ New Bot snapshots use matter-handover-v1: subject, summary and remaining per
 matter. Matters are transient handover groupings, never source Events or Facts.
 The additive brief_jobs.protocol upgrade preserves legacy pending/ready jobs.
 Prompt/format errors retry finitely; no semantic repair. Human tail writing is unchanged.
+
+## Trusted Reference candidate (2026-10-22)
+
+The extraction strategy can be selected at bootstrap with --extraction-policy;
+new views persist that choice and previously extracted pre-upgrade views bind to
+same-lane-v1. The old default remains unchanged after the paired review found important unsupported completion and stale-state defects. The main candidate remains the development baseline. The opt-in
+balanced-source-v2 prompt uses only host-authorized sources, with all-reader
+containment rather than parsing lane strings: latest 10 safe references plus
+older same-lane up to 5 (max 15 / 32 KiB). A bounded 200-source lookback fails
+visibly if it cannot establish the promised safe window; no silent truncation.
+Missing reader metadata stays same-lane-only. The host enables readers for MW/SM groups of at most64 participants; ordinary Chat remains same-lane to avoid multiplying paginated join-window queries. No Fact/Relation/semantic judge is
+added. Test capture utilities may read an explicitly selected live SQLite Session
+read-only; the production worker still never accesses BCS storage.
+
+## Continuous Focus experiment and local demo
+
+balanced-contiguous-v3 keeps the same prompt/budgets/readers as v2 but extracts
+contiguous lane+reader runs within each five-source batch. Earlier runs become
+safe Reference for later runs; all extraction writes still commit atomically per
+batch, then Evidence drains in source order. At most5 extraction calls per batch,
+no extra model judge or DB-source access. Paired22-stream real-model experiment
+selected v3 for the opt-in WAIC demo, retaining v2 for rollback; the generic server
+default stays legacy and existing views keep their stored policy.

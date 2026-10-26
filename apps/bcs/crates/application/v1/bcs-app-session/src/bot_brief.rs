@@ -20,12 +20,14 @@ impl BotBriefServiceImpl {
         Ok(())
     }
 }
-#[async_trait]
-impl BotBriefService for BotBriefServiceImpl {
-    async fn prepare(&self, query: ReadBotBrief) -> Result<BotBrief, ApplicationError> {
+impl BotBriefServiceImpl {
+    async fn prepare_snapshot(&self, query: ReadBotBrief, marker: Option<String>) -> Result<BotBrief, ApplicationError> {
         let meta = self.sources.bot_brief_sources(query.clone(), -1).await?;
-        let cutoff = meta.head_seq;
-        let key = Self::key(&meta.view_key, cutoff);
+        if marker.as_ref().is_some_and(|s| s.is_empty() || s.len() > 256) {
+            return Err(ApplicationError::invalid("brief_marker", "Invalid historical message marker"));
+        }
+        let mut cutoff = meta.head_seq;
+        let mut found = marker.is_none();
         // At most 100 indexed pages / 2000 scanned rows / 512 KiB visible text.
         // Buffer only this bounded snapshot, so incomplete scans never start a job.
         let mut after = 0;
@@ -34,6 +36,12 @@ impl BotBriefService for BotBriefServiceImpl {
         loop {
             let mut page = self.sources.bot_brief_sources(query.clone(), after).await?;
             Self::unchanged(&meta.view_key, &page.view_key)?;
+            if let Some(id) = marker.as_ref() {
+                if let Some(event) = page.events.iter().find(|e| &e.event_id == id && e.seq <= cutoff) {
+                    cutoff = event.seq;
+                    found = true;
+                }
+            }
             page.events.retain(|e| e.seq <= cutoff);
             page.scanned_through_seq = page.scanned_through_seq.min(cutoff);
             if page.scanned_through_seq < after || (after < cutoff && page.scanned_through_seq == after) {
@@ -43,22 +51,37 @@ impl BotBriefService for BotBriefServiceImpl {
             after = page.scanned_through_seq;
             page.head_seq = cutoff;
             page.completed = after == cutoff;
-            page.view_key = key.clone();
             pages.push(page);
             if bytes > 524288 || (pages.len() == 100 && after < cutoff) {
                 return Err(ApplicationError::invalid("brief_capacity", "Visible history exceeds brief snapshot budget"));
             }
             if after == cutoff { break; }
         }
+        if !found {
+            return Err(ApplicationError::invalid("brief_marker", "Message is not an authorized business source"));
+        }
+        let key = Self::key(&meta.view_key, cutoff);
         let current = self.sources.bot_brief_sources(query.clone(), -1).await?;
         Self::unchanged(&meta.view_key, &current.view_key)?;
         self.worker.prepare_brief(&key, &query.bot_id, cutoff).await?;
-        for page in pages {
+        for mut page in pages {
+            page.view_key = key.clone();
+            page.head_seq = cutoff;
+            page.completed = page.scanned_through_seq == cutoff;
             let current = self.sources.bot_brief_sources(query.clone(), -1).await?;
             Self::unchanged(&meta.view_key, &current.view_key)?;
             self.worker.ingest(page).await?;
         }
         self.read(query, cutoff).await
+    }
+}
+#[async_trait]
+impl BotBriefService for BotBriefServiceImpl {
+    async fn prepare(&self, query: ReadBotBrief) -> Result<BotBrief, ApplicationError> {
+        self.prepare_snapshot(query, None).await
+    }
+    async fn prepare_after(&self, query: ReadBotBrief, message_id: String) -> Result<BotBrief, ApplicationError> {
+        self.prepare_snapshot(query, Some(message_id)).await
     }
     async fn read(&self, query: ReadBotBrief, cutoff: i64) -> Result<BotBrief, ApplicationError> {
         let before = self.sources.bot_brief_sources(query.clone(), -1).await?;

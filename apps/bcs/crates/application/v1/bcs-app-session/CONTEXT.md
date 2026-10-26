@@ -96,3 +96,10 @@ Selected Bot snapshots now bind BOT_BRIEF_PROTOCOL (matter-handover-v1) into
 the derived key and reject mismatching Worker results. Not-started responses
 report the selected protocol without reading a legacy result. No source-policy,
 visibility, pagination or observation-lease change.
+
+Historical debug preview adds BotBriefService.prepare_after(query,message_id).
+The marker must occur in target-authorized business source pages; no membership
+mutation or new grant. Reuses the <=100-page /2000-position /512KiB buffer, clamps
+all pages to the inclusive cutoff, and rechecks policy before Worker ingestion.
+Unknown/hidden markers never start Worker. At most the same100 source scans and
+per-page metadata checks as normal prepare; no per-message ID DB lookups added.

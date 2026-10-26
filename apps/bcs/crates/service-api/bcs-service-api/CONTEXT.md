@@ -516,3 +516,18 @@ identity. Each summary/action retains BriefItem refs and the S-to-source-event m
 Legacy four-column sections remain readable; missing protocol means handover-v1.
 Wire compatibility is checked in bot_brief_wire.rs. This does not add a repository,
 relation graph, authorization policy or model call to service-api.
+
+## Trusted Reference source compatibility (v3)
+
+MinutesSource carries additive reference_readers (missing/empty -> no cross-lane
+permission information). BCS owns its derivation; consumers must not parse lane
+as an audience. The new source-policy key isolates older projections. Tests:
+minutes_reference_wire.rs plus bcs-message minutes_reference and Worker reference
+contracts. Existing serialized source pages and old Workers remain compatible;
+no Plugin API or BCS persistence schema change is introduced.
+
+BotBriefService.prepare_after is an additive historical-cutoff preview method with
+an unsupported default for older implementations. A visible durable business
+message ID selects an inclusive cutoff under current target authorization; it is
+not a historical join/visibility simulation. Existing prepare and BotSelf remain
+unchanged. Covered by application historical-marker and HTTP dispatch tests.
