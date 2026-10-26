@@ -59,3 +59,11 @@ Focus/reference budgets, full-tail writer and fixed N12 behavior are unchanged.
 Not deployed or promoted. Baseline snapshot commit: 96510d177. Opt-in
 compare_matter_extraction_real.py runs frozen inputs in isolated arm processes,
 records actual requests/replies and uses the unchanged production Runtime.
+
+The stage-v2 refinement freezes v1 at dc8b8aed6 and changes two prompts together:
+NEW-stage-based matter extraction and stage-aware human writing. It is an overall
+candidate comparison, not a single-factor causal ablation. Citation/schema,
+reference budgets, chronological processing and fixed/editable mechanics remain
+unchanged. The paired runner binds both prompt hashes and can select explicit
+writer prompts per arm. Old and refined Evidence remain available for a later
+permission-filtered retrieval comparison; no retrieval/Fact feature is added here.
