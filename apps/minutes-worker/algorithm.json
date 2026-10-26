@@ -19,7 +19,7 @@
     "balanced-source-v2": {
       "status": "retained_pre_change_candidate_and_rollback",
       "window": "latest 10 host-safe references plus older same-lane to 5; at most 15",
-      "system_sha256": "2f35dfb4396fa59a26ed4a6ec814a8dcd1017dc12e78100b5f909d6f3f97ecb5",
+      "system_sha256": "1ea7eb97173e8705da014360bfee178f8859584f261c4c39b2a979f166398859",
       "reference_body_bytes": 32768,
       "search_horizon_sources": 200,
       "host_reader_participants_max": 64,
@@ -34,7 +34,7 @@
     "balanced-contiguous-v3": {
       "status": "selected_for_local_waic_demo",
       "window": "latest 10 host-safe references plus older same-lane to 5; at most 15",
-      "system_sha256": "2f35dfb4396fa59a26ed4a6ec814a8dcd1017dc12e78100b5f909d6f3f97ecb5",
+      "system_sha256": "1ea7eb97173e8705da014360bfee178f8859584f261c4c39b2a979f166398859",
       "reference_body_bytes": 32768,
       "search_horizon_sources": 200,
       "host_reader_participants_max": 64,
@@ -49,5 +49,11 @@
     }
   },
   "main_candidate": "balanced-contiguous-v3",
-  "demo_extraction_policy": "balanced-contiguous-v3"
+  "demo_extraction_policy": "balanced-contiguous-v3",
+  "experiment": {
+    "id": "independent-matters-v1",
+    "baseline_commit": "96510d177",
+    "status": "experimental_branch_only_not_deployed",
+    "change": "Extraction prompt only; unchanged four types and all runtime/writer behavior"
+  }
 }
