@@ -132,3 +132,16 @@ matter false revision of an unresolved hypothesis. Preserve this structural cand
 not a default promotion. These selected-pair metrics are not discovery/graph recall;
 real conflict support is zero and synthetic results are separate. See
 `docs/specs/2026-10-26-evidence-direct-relations/` for protocol and decision.
+
+## Active-constraint ledger candidate (2026-10-27)
+
+constraints.py stores immutable per-requirement versions and explicit source-bound
+replacement/withdrawal records. Authorization precedes retirement; invisible changes
+never retire public versions, and multi-target edges project each visible target.
+constraint_updates.py provides a one-call batch write protocol, not a production API.
+No Fact merging, implicit expiry, semantic repair, runtime DB or live injection added.
+Real sequential stress testing found proposal/repost/private-premise handling worked,
+but requirement atomization, descriptive-report promotion and cross-view ancestor
+coverage failed. Keep opt-in; no default promotion. All-authorized offline ingestion
+plus projected readers does not validate multi-view online writing or revocation replay.
+See docs/specs/2026-10-27-active-constraints/ for design, contract and retained failures.
