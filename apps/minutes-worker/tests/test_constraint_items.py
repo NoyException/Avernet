@@ -5,7 +5,7 @@ import unittest
 from minutes_worker.constraint_items import ItemLedger, ItemVersion, Claim, project, visible_versions, retrieve, validate
 from minutes_worker.constraint_item_updates import payload, parse, messages
 from minutes_worker.model import retry
-from test_constraints import snapshot
+from helpers import snapshot
 from test_online import Script
 
 
@@ -117,76 +117,6 @@ class ItemVersionTest(unittest.TestCase):
         g=retry(fake,messages(self.g,self.s,('e2',)),lambda t:parse(self.g,self.s,('e2',),t),sleep=lambda _:None)
         self.assertEqual(g.versions,self.g.versions);self.assertEqual(g.through_seq,2)
         self.assertEqual(len(fake.calls),2)
-
-
-class ItemComparisonRunnerTest(unittest.TestCase):
-    def test_both_arms_fresh_resume_and_failed_stream(self):
-        from compare_item_versions_real import job
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
-        from unittest.mock import patch
-        s=snapshot(['采购上限800元。'])
-        rec=dict(name='fixture',dataset='synthetic',views=[dict(name='all',allowed=['m1'],expected=['800元'])])
-        for arm,reply in [('graph','{"updates":[],"withdrawals":[]}'),('items','{"versions":[]}')]:
-            with TemporaryDirectory() as temp:
-                root=Path(temp)
-                with patch('compare_item_versions_real.Model',return_value=Script([reply])):
-                    fresh=job(arm,rec,s,('unused','unused','fake'),root,{'v':1})
-                with patch('compare_item_versions_real.Model',side_effect=AssertionError('must resume')):
-                    self.assertEqual(job(arm,rec,s,('unused','unused','fake'),root,{'v':1}),fresh)
-                with self.assertRaises(ValueError):job(arm,rec,s,('unused','unused','fake'),root,{'v':2})
-                bad=dict(rec,name='failed')
-                with patch('compare_item_versions_real.Model',return_value=Script(['bad']*3)):
-                    result=job(arm,bad,s,('unused','unused','fake'),root,{})
-                self.assertEqual(result['status'],'failed_model_or_protocol')
-                self.assertEqual(result['views'],[]);self.assertEqual(len(result['steps'][0]['calls']),3)
-
-    def test_preflight_freeze_resume_and_tamper(self):
-        from compare_item_versions_real import prepare
-        from minutes_worker.retrieval_io import encode
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
-        import hashlib
-        s=snapshot(['采购上限800元。'])
-        with TemporaryDirectory() as temp:
-            root=Path(temp);(root/'inputs').mkdir();data=json.dumps(encode(s)).encode()
-            (root/'inputs'/'fixture.json').write_bytes(data)
-            reference=dict(items=[dict(name='fixture',sha256=hashlib.sha256(data).hexdigest(),views=[])])
-            raw=json.dumps(reference).encode();(root/'reference.json').write_bytes(raw)
-            (root/'reference.sha256').write_text(hashlib.sha256(raw).hexdigest())
-            a=prepare(root,root/'unused','fake');b=prepare(root,root/'unused','fake')
-            self.assertEqual(a,b)
-            with self.assertRaises(ValueError):prepare(root,root/'unused','different-model')
-            (root/'inputs'/'fixture.json').write_text('{}')
-            with self.assertRaises(ValueError):prepare(root,root/'unused','fake')
-
-
-class ItemReportTest(unittest.TestCase):
-    def test_audit_recomputes_both_arms_and_rejects_tamper(self):
-        from compare_item_versions_real import prepare, job
-        from report_item_versions import audit
-        from minutes_worker.retrieval_io import encode
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
-        from unittest.mock import patch
-        import hashlib
-        s=snapshot(['采购上限800元。'])
-        rec=dict(name='fixture',dataset='synthetic',views=[dict(name='all',allowed=['m1'],expected=['800元'])])
-        with TemporaryDirectory() as temp:
-            root=Path(temp);(root/'inputs').mkdir();data=json.dumps(encode(s)).encode()
-            (root/'inputs'/'fixture.json').write_bytes(data);rec['sha256']=hashlib.sha256(data).hexdigest()
-            raw=json.dumps(dict(items=[rec])).encode();(root/'reference.json').write_bytes(raw)
-            (root/'reference.sha256').write_text(hashlib.sha256(raw).hexdigest())
-            _,binding=prepare(root,root/'unused','fake');rs=[]
-            for arm,reply in [('graph','{"updates":[],"withdrawals":[]}'),('items','{"versions":[]}')]:
-                with patch('compare_item_versions_real.Model',return_value=Script([reply])):
-                    rs.append(job(arm,rec,s,('unused','unused','fake'),root,binding))
-            (root/'results.json').write_text(json.dumps(rs))
-            self.assertEqual(len(audit(root)[2]),2)
-            rs[1]['views'][0]['current']=[{'bad':'invented'}]
-            (root/'results.json').write_text(json.dumps(rs))
-            (root/'runs'/'items'/'fixture'/'index.json').write_text(json.dumps(rs[1]))
-            with self.assertRaises(ValueError):audit(root)
 
 
 if __name__=='__main__':unittest.main()

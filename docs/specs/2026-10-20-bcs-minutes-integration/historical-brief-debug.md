@@ -1,7 +1,5 @@
 # Historical Bot brief preview
 
-Status: approved (user requested implementation, 2026-10-22).
-
 ## Behavior
 
 A debug action inside the live minutes sidebar selects an existing Session Bot and

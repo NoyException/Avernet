@@ -1,57 +1,50 @@
-# BCS 在线 Evidence 与实时纪要 Worker
+# 实时纪要与约束记忆：默认方案 v2
 
-这是**可选、单实例、显式开启的 canonical 会话灰度原型**。它不参与普通聊天路由，
-新增独立的 Bot 固定快照摘要任务，不通过人类尾稿编写器生成。
-Bot 的显式调用、权限和限制见 [Bot 接入说明](../../docs/specs/2026-10-20-bcs-minutes-integration/bot-brief.md)。当前接入及限制见
-[implementation.md](../../docs/specs/2026-10-20-bcs-minutes-integration/implementation.md)。
+算法说明见 [方案 v2](../../minutes-verify/docs/方案v2.md)，模块清单及提示词摘要见
+[algorithm.json](algorithm.json)。本目录只保留该方案，不提供算法切换参数。
+
+## 组成
+
+| 功能 | 实现 |
+| --- | --- |
+| 可见性连续小段提取、最近10条安全前文＋补足5条同lane前文 | `reference.py`、`runtime.py` |
+| 固定前文＋结构完整的12行目标编辑窗口、完整复写尾段 | `runtime.py`、`markdown_units.py` |
+| 固定截止点、按事项交接的Bot摘要 | `brief.py`、`brief_matters.py` |
+| 完整条目版本、先授权再取最新状态 | `constraint_items.py`、`constraint_item_updates.py` |
+| Evidence历史检索、词项匹配、完整记录预算 | `retrieval.py`、`retrieval_io.py` |
+
+前两类可读内容已接入BCS；约束更新和两类检索提供库函数，尚未接入Bot在线轮次。
+BCS集成契约见 [接口说明](../../docs/specs/2026-10-20-bcs-minutes-integration/spec.md)。
 
 ## 启动
 
-需要 Python 3.12（仅标准库）和已配置模型服务。不要将运行数据或凭证放进仓库。
+需要Python3.12（仅标准库）及模型配置文件。为此交付版本使用**新的数据库文件**，
+不载入其他实验版本的状态，也不提供旧算法或旧四栏摘要兼容层。
 
 ```bash
-# 在同一个终端生成本次本地服务共享凭证；不打印、不写入源码。
+# 以下变量由同机BCS和Worker共用；凭证不打印、不提交。
 export BCS_MINUTES_WORKER_TOKEN="$(openssl rand -hex 32)"
 export BCS_MINUTES_WORKER_URL=http://127.0.0.1:18931
-mkdir -p "$HOME/.local/state/avernet-minutes"
+mkdir -p "$HOME/.local/state/avernet-minutes-v2"
 
-# 从 apps/minutes-worker 启动；env-file 仅读取已有的三项模型配置。
-python3.12 -m minutes_worker.server \
-  --db "$HOME/.local/state/avernet-minutes/state.sqlite" \
+PYTHONPATH=apps/minutes-worker python3.12 -m minutes_worker.server \
+  --db "$HOME/.local/state/avernet-minutes-v2/state.sqlite" \
   --port 18931 --env-file /path/to/local-model.env
 ```
 
-模型配置为 `OPENCLAW_OPENAI_BASE_URL`、`OPENCLAW_OPENAI_API_KEY`、
-`OPENCLAW_OPENAI_MODEL_ID`。也可直接通过环境提供，服务不会记录它们。
-URL 采用现有 OpenAI-compatible chat-completions 地址；调用不跟随重定向。
+配置文件包含`OPENCLAW_OPENAI_BASE_URL`、`OPENCLAW_OPENAI_API_KEY`和
+`OPENCLAW_OPENAI_MODEL_ID`。Worker仅监听回环地址，接收授权消息页；前端不直接访问Worker。
+在启用canonical持久化的会话中开启“实时纪要”即可观察生成。Bot摘要按固定截止点准备和读取。
 
-在**具有相同两个 BCS_MINUTES 环境变量**的另一个终端启动此分支的 BCS。
-然后启动 nextgen 前端，打开一个启用 canonical 持久化的 Chat / ManagerWorker / StateMachine Session，
-点击会话头部“实时纪要”，再点击“开启 / 续期”。
-状态机须启用 history persistence；普通群中的 one-shot 也按消息域过滤。
-支持与排除的业务来源、权限及测试边界见 [协作扩展](../../docs/specs/2026-10-20-bcs-minutes-integration/collaboration-support.md)。不要把 Worker URL 配到浏览器。
+Worker单实例运行。模型/协议失败最多3次，随后暂停，需显式重试；数据库写入失败不返回成功。
+会议结束排空剩余消息并固定尾稿，不额外重写全稿。
 
-- Worker 只监听 `127.0.0.1`，供同机 BCS 使用；远程部署需自行配置 HTTPS 与访问控制。
-- 一次开启在 BCS 后台观察 30 分钟；面板关闭后仍继续。到期需续期。
-- Worker 每页先持久化来源再返回 202；后台生成 Evidence 与纪要。
-- 按钮同时提供显式重试：协议/传输最多三次失败后暂停，不因普通轮询无限重跑。
-- BCS 重启后需重新开启观察；Worker 重启恢复已收到的待处理来源和成稿进度。
-- 完整会话结束后排空并直接固定剩余尾稿，不额外调用模型。
-
-## 测试
+## 验证
 
 ```bash
-python3.12 -m unittest discover -s tests -v
-
-# 显式真实模型探针：仅发送文件中列出的合成内容，不发送项目会话。
-PYTHONPATH=. python3.12 tests/smoke_real.py \
-  --env-file /path/to/local-model.env --output /tmp/online-minutes-smoke.json
+PYTHONPATH=apps/minutes-worker python3.12 -m unittest discover -s apps/minutes-worker/tests
+PYTHONPATH=apps/minutes-worker python3.12 apps/minutes-worker/tests/smoke_v2_real.py \
+  --env-file /path/to/local-model.env --output /path/outside/repo/verification
 ```
 
-SQLite 保存 sources、evidence、views 及进度，均按宿主生成的 view_key 隔离。
-其中 Evidence 含 statement、类型、detail、原始 source_event_ids、source_seq，
-以及生成时用到的 context_event_ids 与 lane；这些是本地审计数据，不是公开接口。
-不要手工更改已持久化来源或同时启动多个 Worker 进程共享一个数据库。
-
-Bot 摘要的状态整合与按序多消息对照探针见 [实验说明](../../docs/specs/2026-10-20-bcs-minutes-integration/bot-brief-state-evaluation.md)。
-该页仅为旧四栏目实验；当前新快照默认已改为 [按事项组织](../../docs/specs/2026-10-20-bcs-minutes-integration/bot-brief-matters.md)，仍为单次模型调用。
+真实探针仅使用公开合成内容，记录全部请求、回复与重试，验证本分支唯一方案的运行链路。

@@ -86,13 +86,13 @@ class OnlineTests(unittest.TestCase):
         self.assertEqual(len(model.calls),1)
 
     def test_lanes_never_share_reference_context_and_writer_is_chronological(self):
-        store,runtime,model=self.make([extraction('m3'),extraction('m2'),'BODY:\n- 已按时间记录。'])
+        store,runtime,model=self.make([extraction('m1'),extraction('m2'),extraction('m3'),'BODY:\n- 已按时间记录。','BODY:\n- 已按时间记录。'])
         store.ingest(page([event(1,text='寒暄'),event(2,'private'),event(3)]))
         self.drain(runtime)
         self.assertNotIn('m2',model.calls[0][1].content)
         self.assertNotIn('m1',model.calls[1][1].content)
-        data=json.loads(model.calls[2][1].content)
-        self.assertEqual([e['source_seq'] for e in data['NEW_UPDATES']],[2,3])
+        data=json.loads(model.calls[3][1].content)
+        self.assertEqual([e['source_seq'] for e in data['NEW_UPDATES']],[1,2])
 
     def test_invalid_source_ids_not_consumed_as_empty(self):
         with self.assertRaises(ValueError):parse_evidence(extraction('invented'),[event(1)],[])

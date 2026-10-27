@@ -9,9 +9,7 @@ from test_online import KEY, Script, event, page, extraction
 
 
 def answer(ref='S1'):
-    obj = {k: [] for k in brief.SECTIONS}
-    obj['results'] = [dict(text='小林报告预算为5元。', refs=[ref])]
-    return json.dumps(obj, ensure_ascii=False)
+    return json.dumps(dict(matters=[dict(subject='预算',summary=dict(text='小林报告预算为5元。',refs=[ref]),remaining=[])]),ensure_ascii=False)
 
 
 class BriefTests(unittest.TestCase):
@@ -64,7 +62,7 @@ class BriefTests(unittest.TestCase):
     def test_valid_empty_extraction_does_not_invent_open_items(self):
         store, runtime, model = self.make(['{"evidences":[]}'])
         store.ingest(page([event(1, text='好的')], completed=True)); self.drain(runtime)
-        self.assertEqual(brief.read(store, KEY)['sections']['open_items'], [])
+        self.assertEqual(brief.read(store, KEY)['matters'], [])
         self.assertEqual(len(model.calls), 1)
 
     def test_protocol_retry_is_finite_and_evidence_survives(self):
@@ -113,40 +111,3 @@ class BriefTests(unittest.TestCase):
                 self.assertEqual(len(model.calls), 1)
             finally:
                 store.db.close()
-
-    def test_real_probe_uses_production_payload_and_preserves_all_basis(self):
-        from compare_brief_status_real import load_cases
-        for case in load_cases(None, 0):
-            messages, refs = brief.build_messages(case['name'], case['bot_id'], case['cutoff_seq'],
-                                                  case['evidence'], case['sources'])
-            payload = json.loads(messages[1].content)
-            self.assertEqual(messages[0].content, brief.SYSTEM)
-            self.assertEqual(payload['basis'], case['basis'])
-            self.assertEqual(set(refs), {e['ref'] for e in case['basis']})
-            self.assertEqual(payload['cutoff_seq'], case['cutoff_seq'])
-            self.assertEqual(payload['relations'], [])
-            self.assertEqual(payload['role_description'], '')
-
-    def test_chronological_packaging_changes_boundaries_not_evidence(self):
-        from compare_brief_status_real import load_cases, package_messages
-        case = load_cases(None, 0)[-1]
-        messages, _ = brief.build_messages(case['name'], case['bot_id'], case['cutoff_seq'],
-                                           case['evidence'], case['sources'])
-        single = package_messages(messages, brief.SYSTEM, 'single')
-        multiple = package_messages(messages, brief.SYSTEM, 'messages')
-        expected = json.loads(single[1].content)
-        reconstructed = json.loads(multiple[1].content)
-        reconstructed['basis'] = [e for m in multiple[2:-1] for e in json.loads(m.content)['basis']]
-        self.assertEqual(reconstructed, expected)
-        self.assertEqual(single[0], multiple[0])
-        self.assertEqual(single[-1], multiple[-1])
-        self.assertTrue(all(m.role == 'user' for m in multiple[1:]))
-        self.assertEqual(len(multiple), len(case['evidence']) + 3)
-        self.assertEqual([e['source_seq'] for e in reconstructed['basis']],
-                         sorted(e['source_seq'] for e in reconstructed['basis']))
-
-    def test_four_array_and_source_ref_validation(self):
-        self.assertTrue(brief.parse_reply(answer(), {'S1'}))
-        for bad in [answer('S2'), '{}', '[]', '{"overview":[]}']:
-            with self.assertRaises((ValueError, TypeError)):
-                brief.parse_reply(bad, {'S1'})

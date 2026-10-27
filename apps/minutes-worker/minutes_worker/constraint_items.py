@@ -1,4 +1,4 @@
-"""Opt-in chronological constraint items. Authorization before latest-version selection."""
+"""Chronological constraint items. Authorization before latest-version selection."""
 from dataclasses import dataclass, replace
 from .retrieval_models import Snapshot
 from .retrieval_text import rank

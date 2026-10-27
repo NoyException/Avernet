@@ -16,14 +16,7 @@ pub struct ReadBotBrief {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BriefItem { pub text: String, pub refs: Vec<String> }
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct BriefSections {
-    pub overview: Vec<BriefItem>,
-    pub decisions_constraints: Vec<BriefItem>,
-    pub results: Vec<BriefItem>,
-    pub open_items: Vec<BriefItem>,
-}
-/// A snapshot-local work matter, not a canonical source Event or a Fact identity.
+/// A snapshot-local work matter, not a canonical source Event or a constraint item.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BriefMatter {
     pub subject: String,
@@ -31,19 +24,22 @@ pub struct BriefMatter {
     pub remaining: Vec<BriefItem>,
 }
 
-fn legacy_brief_protocol() -> String { "handover-v1".into() }
+fn matter_protocol<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    if value != BOT_BRIEF_PROTOCOL {
+        return Err(serde::de::Error::custom("Unsupported Bot brief protocol"));
+    }
+    Ok(value)
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BotBrief {
     pub bot_id: String,
     pub cutoff_seq: i64,
     pub status: String,
-    #[serde(default = "legacy_brief_protocol")]
+    #[serde(deserialize_with = "matter_protocol")]
     pub protocol: String,
-    /// Legacy four-column results; empty for the matter protocol.
-    #[serde(default)]
-    pub sections: BriefSections,
-    #[serde(default)]
     pub matters: Vec<BriefMatter>,
     pub markdown: String,
     pub evidence_count: usize,

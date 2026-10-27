@@ -240,3 +240,7 @@ Avernet/
 ## 许可证
 
 本项目采用 [Apache License 2.0](LICENSE) 许可证。
+
+## 实时纪要与约束记忆
+
+默认算法、启动和交付入口见 [方案 v2](docs/minutes.zh-CN.md)。

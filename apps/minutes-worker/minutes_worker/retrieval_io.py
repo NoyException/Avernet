@@ -1,8 +1,8 @@
 """Strict local JSON snapshot adapter. Caller/host supplies authorization, not Bot."""
 from dataclasses import asdict
-from .retrieval_models import Snapshot, Source, Evidence, Fact, Relation
+from .retrieval_models import Snapshot, Source, Evidence
 
-SCHEMA='retrieval-snapshot-v1'
+SCHEMA='minutes-evidence-v2'
 
 
 def decode(value):
@@ -26,9 +26,7 @@ def decode(value):
         data[name]=tuple(result)
     records('sources',Source)
     records('evidence',Evidence,('source_event_ids','context_event_ids'))
-    records('facts',Fact,('evidence_ids',))
-    records('relations',Relation,('basis_evidence_ids',))
-    for field in ('authorized_event_ids','context_evidence_ids','context_relation_ids'):
+    for field in ('authorized_event_ids','context_evidence_ids'):
         values=data.get(field,[]) if field!='authorized_event_ids' else data.get(field)
         if not isinstance(values,list) or any(not isinstance(v,str) for v in values) or len(set(values))!=len(values):
             raise ValueError('Missing/invalid host authorization or context list')
@@ -41,6 +39,6 @@ def decode(value):
 
 def encode(snapshot):
     snapshot.validate();value=asdict(snapshot)
-    for key in ('authorized_event_ids','context_evidence_ids','context_relation_ids'):
+    for key in ('authorized_event_ids','context_evidence_ids'):
         value[key]=sorted(value[key])
     return dict(schema=SCHEMA,**value)
