@@ -145,3 +145,15 @@ but requirement atomization, descriptive-report promotion and cross-view ancesto
 coverage failed. Keep opt-in; no default promotion. All-authorized offline ingestion
 plus projected readers does not validate multi-view online writing or revocation replay.
 See docs/specs/2026-10-27-active-constraints/ for design, contract and retained failures.
+
+## Chronological constraint-item candidate (2026-10-27)
+
+constraint_items.py and constraint_item_updates.py are a parallel opt-in candidate:
+immutable per-item complete versions, no replaces/ancestor edges. Authorize version
+basis and each claim first, then choose latest visible state; empty claims withdraw,
+multiple claims mean unresolved alternatives. Visible alternatives are one budget unit.
+Matched fresh graph/items real calls fixed cross-view ancestor stale-value examples,
+but compatible claims were misused as conflicts and BCS still lost real requirements;
+one atomic stream exhausted finite JSON retries. Keep as next main structural candidate,
+not an online default. No Fact, new DB, network API or runtime injection introduced.
+See docs/specs/2026-10-27-constraint-item-versions/ for protocol and retained failures.
