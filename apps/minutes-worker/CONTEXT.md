@@ -6,7 +6,10 @@ minutes-verify/docs/方案v2.md and pinned by algorithm.json.
 BCS owns source truth, order and authorization. The Worker consumes bounded,
 host-authorized pages; it does not read BCS databases or infer audience from lane
 strings. Extraction uses contiguous visibility runs inside Focus5 and the latest10
-safe references, supplemented to5 same-lane sources (at most15 /32KiB).
+safe references, supplemented to5 same-lane sources (at most15). Reference has a
+32KiB text budget; long messages retain their beginning/end with an explicit omission.
+Counts are soft under budget pressure. Serialized extraction messages stay within96KiB,
+Focus is never excerpted, and actual Reference IDs/ranges appear in degraded requests.
 
 The human writer makes independent full-tail calls, maintains one structural N12
 editable tail and append-only fixed text, and drains all sources on completion.

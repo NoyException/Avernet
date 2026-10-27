@@ -45,12 +45,7 @@ class ReferenceTests(unittest.TestCase):
         self.seed(rows)
         self.assertEqual(reference.select(self.store,KEY,[rows[-1]]),[])
 
-    def test_budget_and_search_exhaustion_do_not_silently_drop_history(self):
-        rows=[self.ev(1,text='x'*20000),self.ev(2,text='x'*20000),self.ev(3)]
-        self.seed(rows)
-        with self.assertRaisesRegex(ValueError,'32 KiB'):
-            reference.select(self.store,KEY,[rows[-1]])
-        self.store.db.execute('DELETE FROM sources')
+    def test_search_exhaustion_is_not_silent_history_loss(self):
         rows=[self.ev(i,'private',('bob',)) for i in range(1,202)]+[self.ev(202)]
         self.seed(rows)
         with self.assertRaisesRegex(ValueError,'horizon'):

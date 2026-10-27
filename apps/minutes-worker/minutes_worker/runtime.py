@@ -2,7 +2,6 @@
 import hashlib
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from .prompts import Message
 from . import reference
 from .model import retry
@@ -78,15 +77,7 @@ class Runtime:
             with self.store.lock:
                 rows = self.store.db.execute('SELECT data FROM sources WHERE view_key=? AND seq>? ORDER BY seq LIMIT 5',
                                              (key,row['extracted'])).fetchall()
-            events = []
-            size = 0
-            for r in rows:
-                e = json.loads(r[0])
-                cost = len(e['text'].encode())
-                if events and size + cost > 49152:
-                    break
-                events.append(e)
-                size += cost
+            events = reference.focus_batch(key, [json.loads(r[0]) for r in rows])
             if events:
                 self._extract(key,row,events)
                 return True
@@ -119,11 +110,8 @@ class Runtime:
             previous = group
         evidences = []
         for focus in groups:
-            refs = reference.select(self.store, key, focus)
-            def event(e):
-                return SimpleNamespace(event_id=e['event_id'],seq=e['seq'],speaker=e['speaker'],
-                                       text=e['text'],occurred_at=__import__('datetime').datetime.fromtimestamp(e['occurred_at']/1000,__import__('datetime').timezone.utc).isoformat())
-            messages = reference.messages(key,[event(e) for e in focus],[event(e) for e in refs])
+            candidates = reference.select(self.store, key, focus)
+            messages, refs = reference.prepare(key, focus, candidates)
             evidences.extend(retry(self.model,messages,lambda text:parse_evidence(text,focus,refs),**self.retry_args))
         evidences.sort(key=lambda e:e['source_seq'])  # stable order within a source
         with self.store.lock,self.store.db:
