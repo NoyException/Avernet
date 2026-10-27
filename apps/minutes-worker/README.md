@@ -7,7 +7,7 @@
 
 | 功能 | 实现 |
 | --- | --- |
-| 可见性连续小段提取、最近10条安全前文＋补足5条同lane前文 | `reference.py`、`runtime.py` |
+| 可见性连续小段提取、最近10条安全前文＋补足5条同lane前文 | `reference.py`、`reference_budget.py`、`runtime.py` |
 | 固定前文＋结构完整的12行目标编辑窗口、完整复写尾段 | `runtime.py`、`markdown_units.py` |
 | 固定截止点、按事项交接的Bot摘要 | `brief.py`、`brief_matters.py` |
 | 完整条目版本、先授权再取最新状态 | `constraint_items.py`、`constraint_item_updates.py` |
@@ -35,6 +35,10 @@ PYTHONPATH=apps/minutes-worker python3.12 -m minutes_worker.server \
 配置文件包含`OPENCLAW_OPENAI_BASE_URL`、`OPENCLAW_OPENAI_API_KEY`和
 `OPENCLAW_OPENAI_MODEL_ID`。Worker仅监听回环地址，接收授权消息页；前端不直接访问Worker。
 在启用canonical持久化的会话中开启“实时纪要”即可观察生成。Bot摘要按固定截止点准备和读取。
+
+Reference正文最多32KiB；超限先将长参考消息节选为头尾并明确标记省略，再减少较远参考。
+条数目标可以降级，权限不可放宽，Focus新消息不裁剪。请求记录包含节选的字符位置与排除ID；
+序列化提取消息最多96KiB，必要时缩小完整Focus批次，不跳过未处理消息。
 
 Worker单实例运行。模型/协议失败最多3次，随后暂停，需显式重试；数据库写入失败不返回成功。
 会议结束排空剩余消息并固定尾稿，不额外重写全稿。

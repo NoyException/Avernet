@@ -7,7 +7,11 @@
     "reference_recent": 10,
     "reference_same_lane_min": 5,
     "reference_max": 15,
-    "system_sha256": "1ea7eb97173e8705da014360bfee178f8859584f261c4c39b2a979f166398859"
+    "system_sha256": "1b83b19d9ff6eb55d9d64717277adf84dea4b00da097fd61fa62ed74ec91443d",
+    "reference_budget": "whole-then-head-tail",
+    "reference_bytes": 32768,
+    "message_bytes": 98304,
+    "minimum_reference_bytes": 1024
   },
   "writer": {
     "strategy": "stateless-full-tail",
