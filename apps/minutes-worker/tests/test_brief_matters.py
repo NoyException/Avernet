@@ -79,7 +79,6 @@ class MatterRuntimeTests(unittest.TestCase):
         self.assertEqual(result['protocol'], brief_matters.PROTOCOL)
         self.assertEqual(result['matters'], answer['matters'])
         self.assertEqual(result['references'], {'S1':['m1']})
-        self.assertTrue(all(not value for value in result['sections'].values()))
         self.assertEqual(model.calls[-1][0].content, brief_matters.SYSTEM)
         self.assertEqual(len(model.calls), 2)
         self.assertEqual(store.row(KEY)['written'], 0)
@@ -118,42 +117,3 @@ class MatterRuntimeTests(unittest.TestCase):
         self.assertEqual(result['matters'], [])
         self.assertEqual(result['protocol'], brief_matters.PROTOCOL)
         self.assertEqual(len(model.calls), 0)
-
-    def test_additive_upgrade_keeps_legacy_snapshot_and_is_idempotent(self):
-        import sqlite3
-        import tempfile
-        from pathlib import Path
-        from minutes_worker import brief
-        from minutes_worker.store import Store
-        from test_online import KEY
-        with tempfile.TemporaryDirectory() as folder:
-            path = str(Path(folder)/'old.sqlite')
-            old = dict(bot_id='reader', cutoff_seq=3, status='ready', markdown='legacy result',
-                       evidence_count=0, references={}, sections={k:[] for k in brief.SECTIONS})
-            with sqlite3.connect(path) as db:
-                db.execute("CREATE TABLE brief_jobs(view_key TEXT PRIMARY KEY,bot_id TEXT NOT NULL,cutoff_seq INTEGER NOT NULL,result TEXT NOT NULL DEFAULT '')")
-                db.execute('INSERT INTO brief_jobs VALUES(?,?,?,?)', (KEY,'reader',3,json.dumps(old)))
-            for _ in range(2):
-                store = Store(path)
-                try:
-                    self.assertEqual(brief.read(store,KEY), dict(old,protocol='handover-v1',matters=[]))
-                    self.assertEqual(store.db.execute('SELECT result FROM brief_jobs').fetchone()[0], json.dumps(old))
-                finally:
-                    store.db.close()
-
-    def test_probe_selects_frozen_evidence_by_protocol_when_cutoff_is_shared(self):
-        import tempfile
-        from pathlib import Path
-        from minutes_worker import brief
-        from minutes_worker.store import Store
-        from compare_brief_status_real import load_cases
-        with tempfile.TemporaryDirectory() as folder:
-            path = str(Path(folder)/'snapshots.sqlite')
-            store = Store(path)
-            try:
-                brief.prepare(store,dict(view_key='a'*64,bot_id='legacy-reader',cutoff_seq=7))
-                brief.prepare(store,dict(view_key='b'*64,bot_id='matter-reader',cutoff_seq=7,protocol=brief_matters.PROTOCOL))
-            finally:
-                store.db.close()
-            self.assertEqual(load_cases(path,7)[-1]['bot_id'],'legacy-reader')
-            self.assertEqual(load_cases(path,7,brief_matters.PROTOCOL)[-1]['bot_id'],'matter-reader')

@@ -1,4 +1,4 @@
-"""One-shot matter-organized handover; matters are not source Events or Facts."""
+"""One-shot matter-organized handover; matters are snapshot-local, not source Events or constraint items."""
 import json
 from pathlib import Path
 

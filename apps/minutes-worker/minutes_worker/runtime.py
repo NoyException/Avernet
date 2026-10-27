@@ -1,7 +1,6 @@
 """Source-gated online Focus5 extraction and stateless full-tail writing."""
 import hashlib
 import json
-from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 from .prompts import Message
@@ -55,17 +54,14 @@ def writer_input(key, row, doc, updates, active):
 
 
 class Runtime:
-    def __init__(self, store, model, sleep=None, extraction_policy=reference.LEGACY):
+    def __init__(self, store, model, sleep=None):
         self.store, self.model = store, model
-        self.extraction_policy = extraction_policy
         self.retry_args = {} if sleep is None else {'sleep':sleep}
 
     def step(self, key):
         row = self.store.row(key)
         if not row or row['status'].startswith('failed'):
             return False
-        reference.bind(self.store, key, self.extraction_policy)
-        row = self.store.row(key)
         with self.store.lock:
             job = self.store.db.execute('SELECT * FROM brief_jobs WHERE view_key=?', (key,)).fetchone()
         if job:
@@ -113,30 +109,21 @@ class Runtime:
             return False
 
     def _extract(self,key,row,events):
-        # Continuous runs let a later run see every earlier authorized source,
-        # including sources inside this bounded batch. V2/legacy stay reproducible.
         groups = []
-        if row['extraction_policy'] == reference.CONTIGUOUS:
-            previous = None
-            for e in events:
-                group = (e['lane'], tuple(e.get('reference_readers', [])))
-                if group != previous:
-                    groups.append([])
-                groups[-1].append(e)
-                previous = group
-        else:
-            lanes = defaultdict(list)
-            for e in events:
-                group = (e['lane'],tuple(e.get('reference_readers', []))) if row['extraction_policy'] == reference.CANDIDATE else e['lane']
-                lanes[group].append(e)
-            groups = list(lanes.values())
+        previous = None
+        for e in events:
+            group = (e['lane'], tuple(e.get('reference_readers', [])))
+            if group != previous:
+                groups.append([])
+            groups[-1].append(e)
+            previous = group
         evidences = []
         for focus in groups:
-            refs = reference.select(self.store, key, focus, row['extraction_policy'])
+            refs = reference.select(self.store, key, focus)
             def event(e):
                 return SimpleNamespace(event_id=e['event_id'],seq=e['seq'],speaker=e['speaker'],
                                        text=e['text'],occurred_at=__import__('datetime').datetime.fromtimestamp(e['occurred_at']/1000,__import__('datetime').timezone.utc).isoformat())
-            messages = reference.messages(key,[event(e) for e in focus],[event(e) for e in refs],row['extraction_policy'])
+            messages = reference.messages(key,[event(e) for e in focus],[event(e) for e in refs])
             evidences.extend(retry(self.model,messages,lambda text:parse_evidence(text,focus,refs),**self.retry_args))
         evidences.sort(key=lambda e:e['source_seq'])  # stable order within a source
         with self.store.lock,self.store.db:
@@ -149,7 +136,7 @@ class Runtime:
 
     def _write(self,key,row,updates):
         doc = json.loads(row['document'])
-        # One indexed bounded query; do not fetch full Event bodies or entire Fact graphs.
+        # One indexed bounded query; do not fetch full Event bodies or unrelated history.
         with self.store.lock:
             active = [json.loads(r[0]) for r in self.store.db.execute(
                 'SELECT data FROM evidence WHERE view_key=? AND ordinal<=? ORDER BY ordinal DESC LIMIT 1001',

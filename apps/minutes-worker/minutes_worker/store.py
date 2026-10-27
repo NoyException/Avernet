@@ -13,6 +13,11 @@ class Store:
         self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        version = self.db.execute('PRAGMA user_version').fetchone()[0]
+        populated = self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone()
+        if version != 2 and (version != 0 or populated):
+            self.db.close()
+            raise ValueError('Minutes v2 requires a new state database')
         self.db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS views (
@@ -33,23 +38,12 @@ class Store:
                 PRIMARY KEY(view_key,ordinal));
         """)
 
-        # Additive policy binding: never relabel already extracted Evidence.
-        columns = {r[1] for r in self.db.execute('PRAGMA table_info(views)')}
-        with self.db:
-            if 'extraction_policy' not in columns:
-                self.db.execute("ALTER TABLE views ADD COLUMN extraction_policy TEXT NOT NULL DEFAULT ''")
-                self.db.execute("UPDATE views SET extraction_policy='same-lane-v1' WHERE extracted>0")
-        self.init_briefs()
-
-    def init_briefs(self):
         with self.lock, self.db:
             self.db.execute("""CREATE TABLE IF NOT EXISTS brief_jobs (
                 view_key TEXT PRIMARY KEY, bot_id TEXT NOT NULL,
-                cutoff_seq INTEGER NOT NULL, result TEXT NOT NULL DEFAULT '')""")
-            # Additive upgrade: committed brief_jobs DDL above remains unchanged.
-            columns = {r[1] for r in self.db.execute('PRAGMA table_info(brief_jobs)')}
-            if 'protocol' not in columns:
-                self.db.execute("ALTER TABLE brief_jobs ADD COLUMN protocol TEXT NOT NULL DEFAULT 'handover-v1'")
+                cutoff_seq INTEGER NOT NULL, protocol TEXT NOT NULL CHECK(protocol='matter-handover-v1'),
+                result TEXT NOT NULL DEFAULT '')""")
+            self.db.execute('PRAGMA user_version=2')
 
     def row(self, key):
         with self.lock:

@@ -1,15 +1,12 @@
-"""Trusted host reader containment; legacy data stays same-lane-only."""
+"""Latest ten safe references, supplemented to five same-lane sources."""
 import json
 from pathlib import Path
-from .prompts import Message, build_extract_messages
+from .prompts import Message
 
-LEGACY = 'same-lane-v1'
-CANDIDATE = 'balanced-source-v2'
-CONTIGUOUS = 'balanced-contiguous-v3'
 SYSTEM = Path(__file__).with_name('extract_source_complete.txt').read_text().strip()
 
 
-def select(store, key, focus, policy):
+def select(store, key, focus):
     lane, first = focus[0]['lane'], focus[0]['seq']
     with store.lock:
         # Two indexed bounded same-lane/newest queries, plus a bounded scan of
@@ -17,16 +14,6 @@ def select(store, key, focus, policy):
         same = [json.loads(r[0]) for r in store.db.execute(
             'SELECT data FROM sources WHERE view_key=? AND lane=? AND seq<? ORDER BY seq DESC LIMIT 10',
             (key, lane, first))]
-        if policy == LEGACY:
-            refs, size = [], 0
-            for e in same:
-                size += len(e['text'].encode())
-                if size > 32768:
-                    break
-                refs.append(e)
-            return refs[::-1]
-        if policy not in (CANDIDATE, CONTIGUOUS):
-            raise ValueError('Unknown extraction policy')
         recent = same if not focus[0].get('reference_readers') else [json.loads(r[0]) for r in store.db.execute(
             'SELECT data FROM sources WHERE view_key=? AND seq<? ORDER BY seq DESC LIMIT 201', (key, first))]
     target = set(focus[0].get('reference_readers', []))
@@ -54,9 +41,7 @@ def select(store, key, focus, policy):
     return sorted(refs, key=lambda e: e['seq'])
 
 
-def messages(key, focus, refs, policy):
-    if policy == LEGACY:
-        return build_extract_messages(key, focus, refs)
+def messages(key, focus, refs):
     def block(events):
         return '\n'.join(f'[event_id={e.event_id}|seq={e.seq}|speaker={e.speaker}|time={e.occurred_at or ""}]\n{e.text}' for e in events)
     body = f'scope_id={key}\n'
@@ -64,12 +49,3 @@ def messages(key, focus, refs, policy):
         body += '=== HISTORY: supporting context, not extraction targets ===\n' + block(refs) + '\n\n'
     body += '=== NEW: extract speaker acts from these messages ===\n' + block(focus) + '\n\nReturn Evidence JSON.'
     return [Message('system', SYSTEM), Message('user', body)]
-
-
-def bind(store, key, requested):
-    if requested not in (LEGACY, CANDIDATE, CONTIGUOUS):
-        raise ValueError('Unknown extraction policy')
-    with store.lock, store.db:
-        store.db.execute("UPDATE views SET extraction_policy=? WHERE view_key=? AND extraction_policy=''",
-                         (requested, key))
-        return store.row(key)['extraction_policy']

@@ -9,12 +9,12 @@ import threading
 from .model import Model
 from .runtime import Runtime
 from .store import Store
-from . import brief, reference
+from . import brief
 
 
 class Worker:
-    def __init__(self,store,model,extraction_policy=reference.LEGACY):
-        self.store,self.runtime = store,Runtime(store,model,extraction_policy=extraction_policy)
+    def __init__(self,store,model):
+        self.store,self.runtime = store,Runtime(store,model)
         self.pool = ThreadPoolExecutor(max_workers=2,thread_name_prefix='minutes')
         self.lock,self.running = threading.Lock(),set()
         self.dirty = set()
@@ -128,7 +128,6 @@ def main():
     parser.add_argument('--db',required=True)
     parser.add_argument('--port',type=int,required=True)
     parser.add_argument('--env-file')
-    parser.add_argument('--extraction-policy', choices=[reference.LEGACY, reference.CANDIDATE, reference.CONTIGUOUS], default=reference.LEGACY)
     args = parser.parse_args()
     if args.env_file:
         from pathlib import Path
@@ -141,7 +140,7 @@ def main():
     if len(token)<24:
         raise ValueError('Configure a random BCS_MINUTES_WORKER_TOKEN of at least 24 characters')
     os.umask(0o077)  # New SQLite/WAL files contain private, authorized source text.
-    worker = Worker(Store(args.db),Model.from_env(),args.extraction_policy)
+    worker = Worker(Store(args.db),Model.from_env())
     server = ThreadingHTTPServer(('127.0.0.1',args.port),handler(worker,token))
     worker.recover()
     try:

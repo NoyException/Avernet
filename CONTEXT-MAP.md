@@ -22,6 +22,7 @@ Read only the sources relevant to the boundary being changed.
 | Engine | root `AGENTS.md`, the closest local guidance, and the relevant runtime-layout contract |
 | BCS | `src/bcs/AGENTS.md`, `src/bcs/CLAUDE.md`, then the closest crate `CONTEXT.md` |
 | Frontend | `apps/frontend/AGENTS.md` and the affected API/UI contract |
+| Minutes | [`apps/minutes-worker/CONTEXT.md`](apps/minutes-worker/CONTEXT.md) and [`minutes-verify/docs/方案v2.md`](minutes-verify/docs/方案v2.md) |
 
 Add a module-level `CONTEXT.md` only when that module has stable vocabulary
 that is not already defined here. Add it to this map in the same change.
