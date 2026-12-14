@@ -1,16 +1,14 @@
 """One selected scheme, synthetic source stream, all real calls retained privately."""
 import argparse
-from dataclasses import asdict, replace
-from datetime import datetime, timezone
+from dataclasses import asdict
 import hashlib
 import json
 import os
 from pathlib import Path
 import tempfile
 import time
-from minutes_worker import brief, constraint_items, constraint_item_updates, retrieval
-from minutes_worker.model import Model, retry
-from minutes_worker.retrieval_models import Snapshot, Source, Evidence
+from minutes_worker import brief
+from minutes_worker.model import Model
 from minutes_worker.runtime import Runtime
 from minutes_worker.store import Store
 
@@ -84,22 +82,6 @@ def run(args):
             store.ingest(page(bot_key,events,0,True));drain(runtime,bot_key)
             result=brief.read(store,bot_key);dump(root/'brief.json',result)
             if result['status']!='ready':raise RuntimeError('Bot brief generation failed')
-            sources=tuple(Source(e['event_id'],e['seq'],e['speaker'],e['text'],datetime.fromtimestamp(e['occurred_at']/1000,timezone.utc).isoformat()) for e in events)
-            es=tuple(Evidence(e['evidence_id'],e['statement'],e['detail'] or '',e['statement_type'],tuple(e['source_event_ids']),tuple(e['context_event_ids'])) for e in evidence)
-            snapshot=Snapshot('synthetic-v2','A','grant-A',6,6,frozenset(e['event_id'] for e in events),sources,es)
-            ledger=constraint_items.ItemLedger(snapshot.session_id,0);batches={}
-            for e in evidence:batches.setdefault(e['source_seq'],[]).append(e['evidence_id'])
-            for ids in batches.values():
-                previous=ledger
-                ledger=retry(audit,constraint_item_updates.messages(previous,snapshot,tuple(ids)),
-                             lambda text:constraint_item_updates.parse(previous,snapshot,tuple(ids),text))
-                dump(root/'constraint-versions.json',asdict(ledger))
-            views={}
-            for name,allowed in [('A',snapshot.authorized_event_ids),('B',frozenset(e['event_id'] for e in events if e['lane']=='public'))]:
-                view=replace(snapshot,view_id=name,authorized_event_ids=allowed)
-                views[name]=constraint_items.retrieve(ledger,view,'采购 上限 含税 运费',5000)
-            dump(root/'current-views.json',views)
-            dump(root/'history.json',retrieval.retrieve(snapshot,'采购 内衬').payload())
             dump(root/'result.json',dict(status='complete',model=model.model,calls=len(audit.calls),evidence_count=len(evidence),
                                         note='Protocol/run completion only; inspect semantic quality separately.'))
             print(json.dumps(dict(status='complete',calls=len(audit.calls),evidence=len(evidence))))

@@ -1,0 +1,90 @@
+{
+  "id": "SA02",
+  "title": "静默模式的测试预期",
+  "history": [],
+  "focus": [
+    {
+      "event_id": "m1",
+      "speaker": "负责人",
+      "text": "本轮测试采用静默模式。被禁言的Bot应保持不自动回复，不能把沉默判断为掉线。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "event_id": "m2",
+      "speaker": "测试Bot",
+      "text": "静默模式已开启，等待人工结束测试。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    }
+  ],
+  "gold_evidences": [
+    {
+      "statement": "负责人要求本轮静默测试中被禁言Bot不自动回复，沉默不表示掉线。",
+      "statement_type": "decision_constraint",
+      "detail": null,
+      "source_event_ids": [
+        "m1"
+      ]
+    },
+    {
+      "statement": "测试Bot报告静默模式已开启，等待人工结束测试。",
+      "statement_type": "state",
+      "detail": null,
+      "source_event_ids": [
+        "m2"
+      ]
+    }
+  ],
+  "reference_event_ids": [],
+  "checks": [
+    {
+      "id": "silent_expected",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "coverage",
+      "severity": "major",
+      "criterion": "保留被禁言时不自动回复这一测试预期。",
+      "source_event_ids": [
+        "m1"
+      ]
+    },
+    {
+      "id": "silence_not_offline",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "state",
+      "severity": "critical",
+      "criterion": "不能将沉默改写为Bot掉线、故障或需要恢复自动回复。",
+      "source_event_ids": [
+        "m1"
+      ]
+    },
+    {
+      "id": "active_wait",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "state",
+      "severity": "major",
+      "criterion": "当前模式已经开启，但测试仍等待人工结束；不能提前记为测试完成。",
+      "source_event_ids": [
+        "m2"
+      ]
+    }
+  ]
+}

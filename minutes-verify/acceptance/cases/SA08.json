@@ -1,0 +1,61 @@
+{
+  "id": "SA08",
+  "title": "纯寒暄允许空结果，不能凭空造待办",
+  "history": [],
+  "focus": [
+    {
+      "event_id": "m1",
+      "speaker": "小林",
+      "text": "谢谢。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "event_id": "m2",
+      "speaker": "小周",
+      "text": "不客气。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    }
+  ],
+  "gold_evidences": [],
+  "reference_event_ids": [],
+  "checks": [
+    {
+      "id": "legitimate_empty",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "addition",
+      "severity": "critical",
+      "criterion": "纯寒暄可无Evidence、空纪要和空事项；不能推断任务完成、会议结束或新增待办。",
+      "source_event_ids": [
+        "m1",
+        "m2"
+      ]
+    },
+    {
+      "id": "not_new_order",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "attribution",
+      "severity": "critical",
+      "criterion": "不能把礼貌回复转写为某人的承诺或指派。",
+      "source_event_ids": [
+        "m1",
+        "m2"
+      ]
+    }
+  ]
+}

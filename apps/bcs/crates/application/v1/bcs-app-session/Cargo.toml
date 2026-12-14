@@ -34,5 +34,5 @@ bcs-session-store = { workspace = true }
 bcs-storage-api = { workspace = true }
 bcs-test-support = { workspace = true }
 bytes = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 time = { workspace = true }

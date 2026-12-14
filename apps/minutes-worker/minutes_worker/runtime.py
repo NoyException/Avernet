@@ -1,18 +1,20 @@
 """Source-gated online Focus5 extraction and stateless full-tail writing."""
 import hashlib
 import json
-from pathlib import Path
-from .prompts import Message
-from . import reference
+import logging
+import time
+from . import reference, recovery
 from .model import retry
 from .store import encode
-from .markdown_units import structural_plan
+from . import writer
 
-WRITER_SYSTEM = Path(__file__).with_name('writer_system.txt').read_text()
+WRITER_SYSTEM = writer.SYSTEM
 TYPES = {'decision_constraint', 'state', 'proposal', 'judgment'}
+LOGGER = logging.getLogger(__name__)
 
 
 def parse_evidence(content, focus, references):
+    """Validate the whole reply; only well-formed HISTORY-only candidates are discardable."""
     content = content.strip()
     if content.startswith('```') and content.endswith('```'):
         content = content.split('\n',1)[1].rsplit('```',1)[0]
@@ -21,59 +23,63 @@ def parse_evidence(content, focus, references):
         raise ValueError('Invalid extraction protocol')
     known = {e['event_id']:e for e in references + focus}
     fresh = {e['event_id'] for e in focus}
-    valid = []
+    valid, discarded = [], 0
     for item in value['evidences']:
-        if not isinstance(item,dict) or set(item) != {'statement','statement_type','detail','source_event_ids'}:
-            continue
+        required = {'statement','statement_type','detail','source_event_ids'}
+        if not isinstance(item,dict) or item.keys() != required:
+            raise ValueError('Invalid Evidence fields')
         ids = item['source_event_ids']
         if (not isinstance(ids,list) or not ids or any(not isinstance(i,str) for i in ids)
-                or len(set(ids)) != len(ids) or not set(ids) <= known.keys() or not set(ids) & fresh):
-            continue
+                or len(set(ids)) != len(ids) or not set(ids) <= known.keys()):
+            raise ValueError('Invalid Evidence source references')
         if (not isinstance(item['statement'],str) or not item['statement'].strip()
                 or len(item['statement']) > 500 or not isinstance(item['statement_type'],str) or item['statement_type'] not in TYPES
                 or not (item['detail'] is None or isinstance(item['detail'],str) and len(item['detail']) <= 4000)):
+            raise ValueError('Invalid Evidence content')
+        if not set(ids) & fresh:
+            discarded += 1
             continue
         valid.append(dict(item, source_seq=max(known[i]['seq'] for i in ids),
                           context_event_ids=[e['event_id'] for e in references], lane=focus[0]['lane']))
-    if value['evidences'] and not valid:
-        raise ValueError('All extraction candidates failed source validation')
+    if discarded:
+        # Emit only after the entire reply validates; never log source IDs or conversation text.
+        LOGGER.warning('extraction_history_only_discarded discarded=%d retained=%d', discarded, len(valid),
+                       extra=dict(event='extraction_history_only_discarded',
+                                  discarded_count=discarded, retained_count=len(valid)))
     return valid
 
 
-def writer_input(key, row, doc, updates, active):
-    body = doc['body']
-    return dict(SNAPSHOT=dict(report_id=key,turn=doc['turn']+1,processed_count=row['written']),
-                PROGRAM_ACK=dict(last_accepted_turn=doc['turn'],fixed_sections=len(doc['fixed']),
-                                 fixed_characters=sum(len(s['text']) for s in doc['fixed'])),
-                FIXED_SECTIONS=[s['text'] for s in doc['fixed']], VISIBLE_TAIL=body+'\n' if body else '',
-                EDITABLE_LINES=[dict(line=i,text=line) for i,line in enumerate((body.split('\n') if body else [])+[''],1)],
-                NEW_UPDATES=updates, TAIL_SUPPORT=active,
-                SHARED_WITH_FIXED=[i for i in doc['active'] if any(i in s['support'] for s in doc['fixed'])],
-                REFERENCE_ONLY=[], active_evidence_ids=doc['active'])
-
-
 class Runtime:
-    def __init__(self, store, model, sleep=None):
-        self.store, self.model = store, model
+    def __init__(self, store, model, sleep=None, clock=time.time):
+        self.store, self.model, self.clock = store, model, clock
         self.retry_args = {} if sleep is None else {'sleep':sleep}
 
     def step(self, key):
-        row = self.store.row(key)
-        if not row or row['status'].startswith('failed'):
-            return False
-        with self.store.lock:
-            job = self.store.db.execute('SELECT * FROM brief_jobs WHERE view_key=?', (key,)).fetchone()
-        if job:
-            from .brief import step
-            return step(self, key, dict(job))
-        if row['status'] == 'complete' and row['extracted'] == row['observed'] == row['rendered']:
-            return False
+        stage = 'load'
         try:
+            row = self.store.row(key)
+            if not row or not recovery.ready(self.store, key, row['status'], self.clock()):
+                return False
+            with self.store.lock:
+                job = self.store.db.execute('SELECT * FROM brief_jobs WHERE view_key=?', (key,)).fetchone()
+            if job:
+                from .brief import step
+                stage = 'brief'
+                return step(self, key, dict(job))
+            if row['status'] == 'complete' and row['extracted'] == row['observed'] == row['rendered']:
+                with self.store.lock, self.store.db:
+                    fresh = self.store.row(key)
+                    if fresh['status'] == 'complete' and fresh['extracted'] == fresh['observed'] == fresh['rendered']:
+                        self.store.dequeue(key)
+                        return False
+                return True  # Ingestion raced with the completed snapshot; do not lose its queue entry.
             # Drain already extracted Evidence before reading any newer sources.
+            stage = 'writer'
             updates = self.store.evidence(key,row['written'],2)
             if updates:
-                self._write(key,row,updates)
+                writer.write(self.store,self.model,key,row,updates,self.retry_args)
                 return True
+            stage = 'extract'
             with self.store.lock:
                 rows = self.store.db.execute('SELECT data FROM sources WHERE view_key=? AND seq>? ORDER BY seq LIMIT 5',
                                              (key,row['extracted'])).fetchall()
@@ -81,23 +87,11 @@ class Runtime:
             if events:
                 self._extract(key,row,events)
                 return True
-            with self.store.lock, self.store.db:
-                # Hidden/skipped source positions are accounted for by the canonical scan.
-                self.store.db.execute('UPDATE views SET extracted=?,rendered=?,status=? WHERE view_key=?',
-                                      (row['observed'],row['observed'],'live',key))
-                if row['completed'] and row['observed'] == row['head']:
-                    doc = json.loads(row['document'])
-                    if doc['body']:
-                        doc['fixed'].append(dict(text=doc['body'],support=doc['active']))
-                        doc['body'],doc['active'] = '',[]
-                    self.store.db.execute("UPDATE views SET document=?,revision=revision+1,status='complete' WHERE view_key=? AND status!='complete'",
-                                          (encode(doc),key))
-            return False
-        except Exception:
-            # A failed stage never advances extraction/writing checkpoints.
-            with self.store.lock, self.store.db:
-                self.store.db.execute("UPDATE views SET status='failed_model_or_protocol' WHERE view_key=?",(key,))
-            return False
+            stage = 'flush'
+            return self.store.settle(key)
+        except Exception as error:
+            # No success or checkpoint advancement on failure; retry without requiring a new source page.
+            return recovery.defer(self.store, key, stage, error, self.clock())
 
     def _extract(self,key,row,events):
         groups = []
@@ -119,33 +113,8 @@ class Runtime:
             for i,e in enumerate(evidences, count+1):
                 e.update(evidence_id='ev_'+hashlib.sha256(f'{key}:{i}'.encode()).hexdigest()[:20],
                          within_message_index=i,seq_no=i)
-                self.store.db.execute('INSERT INTO evidence VALUES(?,?,?,?)',(key,i,e['source_seq'],encode(e)))
+                data = encode(e)
+                self.store.db.execute('INSERT INTO evidence VALUES(?,?,?,?,?,?)',
+                                      (key,i,e['evidence_id'],e['source_seq'],data,len(data.encode())))
             self.store.db.execute("UPDATE views SET extracted=?,status='writing' WHERE view_key=?",(events[-1]['seq'],key))
-
-    def _write(self,key,row,updates):
-        doc = json.loads(row['document'])
-        # One indexed bounded query; do not fetch full Event bodies or unrelated history.
-        with self.store.lock:
-            active = [json.loads(r[0]) for r in self.store.db.execute(
-                'SELECT data FROM evidence WHERE view_key=? AND ordinal<=? ORDER BY ordinal DESC LIMIT 1001',
-                (key,row['written'])) if json.loads(r[0])['evidence_id'] in doc['active']]
-        if len(doc['active']) > 1000 or len(active) != len(doc['active']):
-            raise ValueError('Active tail support exceeds request capacity')
-        active.reverse()
-        payload = writer_input(key,row,doc,updates,active)
-        messages = [Message('system',WRITER_SYSTEM),Message('user',json.dumps(payload,ensure_ascii=False,indent=2))]
-        def decode(text):
-            if not text.startswith('BODY:\n') or '\r' in text or not text[6:].strip():
-                raise ValueError('Expected complete BODY tail')
-            return text[6:].strip('\n')
-        body = retry(self.model,messages,decode,**self.retry_args)
-        doc['active'] += [e['evidence_id'] for e in updates]
-        doc['body'],doc['turn'] = body,doc['turn']+1
-        plan = structural_plan(body,lines=12)
-        if plan['prefix_end']:
-            # Conservative support overlaps both sides, as in the selected experiment.
-            doc['fixed'].append(dict(text=body[:plan['suffix_start']],support=list(doc['active'])))
-            doc['body'] = body[plan['suffix_start']:]
-        with self.store.lock,self.store.db:
-            self.store.db.execute("UPDATE views SET document=?,written=written+?,rendered=?,revision=revision+1,status='live' WHERE view_key=?",
-                                  (encode(doc),len(updates),updates[-1]['source_seq'],key))
+            self.store.clear_recovery(key)

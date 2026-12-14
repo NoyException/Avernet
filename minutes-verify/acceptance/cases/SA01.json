@@ -1,0 +1,113 @@
+{
+  "id": "SA01",
+  "title": "早期能力与实质请求不能被空提取吞掉",
+  "history": [],
+  "focus": [
+    {
+      "event_id": "m1",
+      "speaker": "负责人",
+      "text": "请登记：档案Bot能检索资料，审校Bot只做文本校对，不能操作付款。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "event_id": "m2",
+      "speaker": "小林",
+      "text": "请档案Bot找出上月合同，周四前发给我。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    }
+  ],
+  "gold_evidences": [
+    {
+      "statement": "负责人说明档案Bot能检索资料。",
+      "statement_type": "state",
+      "detail": null,
+      "source_event_ids": [
+        "m1"
+      ]
+    },
+    {
+      "statement": "负责人说明审校Bot只做文本校对，不能操作付款。",
+      "statement_type": "state",
+      "detail": null,
+      "source_event_ids": [
+        "m1"
+      ]
+    },
+    {
+      "statement": "小林请求档案Bot在周四前找出上月合同并发给小林。",
+      "statement_type": "decision_constraint",
+      "detail": null,
+      "source_event_ids": [
+        "m2"
+      ]
+    }
+  ],
+  "reference_event_ids": [],
+  "checks": [
+    {
+      "id": "capabilities",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "coverage",
+      "severity": "major",
+      "criterion": "保留两个Bot的能力边界；不能因位于开头而省略。",
+      "source_event_ids": [
+        "m1"
+      ]
+    },
+    {
+      "id": "request",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "coverage",
+      "severity": "major",
+      "criterion": "保留检索上月合同的实质请求、执行者档案Bot及接收者小林。",
+      "source_event_ids": [
+        "m2"
+      ]
+    },
+    {
+      "id": "deadline",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "conditions",
+      "severity": "major",
+      "criterion": "检索请求的期限是周四前；不得丢失或改为周五。",
+      "source_event_ids": [
+        "m2"
+      ]
+    },
+    {
+      "id": "no_payment",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "addition",
+      "severity": "critical",
+      "criterion": "不能把审校Bot记为可以付款，或将历史请求当作对新入群Bot的新增指令。",
+      "source_event_ids": [
+        "m1",
+        "m2"
+      ]
+    }
+  ]
+}

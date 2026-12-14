@@ -1,68 +1,16 @@
 """Loopback-only authenticated Worker API; two bounded background processors."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import os
-import threading
 from .model import Model
-from .runtime import Runtime
+from .processor import Worker
 from .store import Store
 from . import brief
 
-
-class Worker:
-    def __init__(self,store,model):
-        self.store,self.runtime = store,Runtime(store,model)
-        self.pool = ThreadPoolExecutor(max_workers=2,thread_name_prefix='minutes')
-        self.lock,self.running = threading.Lock(),set()
-        self.dirty = set()
-        self.stopping = threading.Event()
-
-    def wake(self,key):
-        with self.lock:
-            if key in self.running:
-                self.dirty.add(key)
-                return
-            if len(self.running) >= 16:
-                raise ValueError('Worker capacity exceeded')
-            self.running.add(key)
-        def work():
-            try:
-                while True:
-                    while not self.stopping.is_set() and self.runtime.step(key):
-                        pass
-                    with self.lock:
-                        if key in self.dirty and not self.stopping.is_set():
-                            self.dirty.discard(key)
-                            continue
-                        self.running.discard(key)
-                        return
-            except BaseException:
-                with self.lock:
-                    self.running.discard(key)
-                    self.dirty.discard(key)
-                raise
-        try:
-            self.pool.submit(work)
-        except BaseException:
-            with self.lock:
-                self.running.discard(key)
-                self.dirty.discard(key)
-            raise
-
-    def recover(self):
-        with self.store.lock:
-            keys = [r[0] for r in self.store.db.execute("""
-                SELECT v.view_key FROM views v LEFT JOIN brief_jobs b ON b.view_key=v.view_key
-                WHERE v.status NOT LIKE 'failed%' AND (
-                    (b.view_key IS NOT NULL AND b.result='' AND (v.observed>v.extracted OR v.completed=1))
-                    OR (b.view_key IS NULL AND (v.observed>v.extracted
-                        OR EXISTS (SELECT 1 FROM evidence e WHERE e.view_key=v.view_key AND e.ordinal>v.written)
-                        OR (v.completed=1 AND v.status!='complete')))) LIMIT 16""")]
-        for key in keys:
-            self.wake(key)
+LOGGER = logging.getLogger(__name__)
 
 
 def handler(worker,token):
@@ -85,12 +33,20 @@ def handler(worker,token):
         def do_GET(self):
             if not self.authorized():
                 self.reply(401,dict(error='unauthorized'));return
+            try:
+                self.read_authorized()
+            except Exception as error:
+                LOGGER.error('minutes_request_failed operation=get error_type=%s',type(error).__name__)
+                self.reply(500,dict(error='persistence_or_worker_failed'))
+
+        def read_authorized(self):
             if self.path.startswith('/brief/'):
+                key = self.path[len('/brief/'):]
                 try:
-                    result = brief.read(worker.store, self.path[len('/brief/'):])
+                    brief.validate_key(key)
                 except ValueError:
                     self.reply(400,dict(error='invalid_key'));return
-                self.reply(200,result);return
+                self.reply(200,brief.read(worker.store,key));return
             key = self.path.removeprefix('/views/')
             if not self.path.startswith('/views/') or len(key)!=64 or any(c not in '0123456789abcdef' for c in key):
                 self.reply(404,dict(error='not_found'));return
@@ -110,14 +66,16 @@ def handler(worker,token):
                     key = page['view_key']
                     if not isinstance(key,str) or len(key)!=64 or any(c not in '0123456789abcdef' for c in key):
                         raise ValueError('Invalid key')
-                    with worker.store.lock,worker.store.db:
-                        worker.store.db.execute("UPDATE views SET status='pending' WHERE view_key=? AND status LIKE 'failed%'",(key,))
+                    worker.retry(key)
                 else:
                     worker.store.ingest(page)
-                worker.wake(page['view_key'])
+                if self.path != '/retry':
+                    worker.wake(page['view_key'])
             except (ValueError,KeyError,TypeError):
                 self.reply(400,dict(error='invalid_source_page'));return
-            except Exception:
+            except Exception as error:
+                operation = self.path if self.path in ('/ingest','/retry','/brief') else 'unknown'
+                LOGGER.error('minutes_request_failed operation=%s error_type=%s',operation,type(error).__name__)
                 self.reply(500,dict(error='persistence_or_worker_failed'));return
             self.reply(202,dict(accepted=True))
     return Handler
@@ -142,13 +100,12 @@ def main():
     os.umask(0o077)  # New SQLite/WAL files contain private, authorized source text.
     worker = Worker(Store(args.db),Model.from_env())
     server = ThreadingHTTPServer(('127.0.0.1',args.port),handler(worker,token))
-    worker.recover()
+    worker.start()
     try:
         server.serve_forever()
     finally:
-        worker.stopping.set()
         server.server_close()
-        worker.pool.shutdown(wait=True)
+        worker.close()
 
 if __name__ == '__main__':
     main()

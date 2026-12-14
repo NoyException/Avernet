@@ -93,6 +93,7 @@ memory/
 skills-lock.json
 
 # Private/local API exports and release artifacts
+/minutes-verify/bcs_session_selected/
 aideskdop_bcs*.json
 *.tgz
 

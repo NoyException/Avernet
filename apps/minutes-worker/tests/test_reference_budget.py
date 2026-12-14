@@ -5,7 +5,7 @@ from unittest.mock import patch
 from minutes_worker import brief, reference, reference_budget as budget
 from minutes_worker.runtime import Runtime
 from minutes_worker.store import Store
-from test_online import event, page, KEY, Script, extraction
+from test_online import writing, event, page, KEY, Script, extraction
 from test_brief import answer
 
 
@@ -110,7 +110,7 @@ class ReferenceBudgetTests(unittest.TestCase):
         self.store.db.commit()
         self.store.ingest(page([event(6,text='按前述要求执行')],after=5))
         raw=json.loads(extraction('m6'));raw['evidences'][0]['source_event_ids']=['m6','m5']
-        model=Script([json.dumps(raw),'BODY:\n- 新决定。'])
+        model=Script([json.dumps(raw),writing('- 新决定。')])
         runtime=Runtime(self.store,model,sleep=lambda _:None)
         for _ in range(10):
             if not runtime.step(KEY):break

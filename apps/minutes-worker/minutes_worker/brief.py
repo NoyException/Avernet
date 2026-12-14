@@ -1,5 +1,6 @@
 """Fixed-B target-authorized Evidence -> version-bound handover. No writer or semantic repair."""
 import json
+from .errors import CapacityError
 from .model import retry
 from .prompts import Message
 from .store import encode
@@ -65,42 +66,50 @@ def build_messages(session_id, bot_id, cutoff_seq, evidence, sources):
 def step(runtime, key, job):
     store = runtime.store
     row = store.row(key)
-    if job['result'] or not row or row['status'].startswith('failed'):
+    if not row:
         return False
-    try:
-        if row['head'] != job['cutoff_seq'] or row['observed'] > job['cutoff_seq']:
-            raise ValueError('Brief snapshot exceeds cutoff')
-        # Extract only. Do not run the human-readable tail writer.
-        with store.lock:
-            rows = store.db.execute('SELECT data FROM sources WHERE view_key=? AND seq>? ORDER BY seq LIMIT 5',
-                                    (key, row['extracted'])).fetchall()
-        events = reference.focus_batch(key, [json.loads(r[0]) for r in rows])
-        if events:
-            runtime._extract(key, row, events)
-            return True
-        # No partial snapshot can be summarized, including empty lane results.
-        if row['observed'] != job['cutoff_seq'] or not row['completed']:
-            return False
-        evidence = store.evidence(key, limit=1001)
-        if len(evidence) > 1000:
-            raise ValueError('Brief evidence budget exceeded')
-        with store.lock:
-            sources = [json.loads(r[0]) for r in store.db.execute('SELECT data FROM sources WHERE view_key=? ORDER BY seq LIMIT 2001', (key,))]
-        if len(sources) > 2000:
-            raise ValueError('Brief source budget exceeded')
-        messages, refs = build_messages(row['session_id'], job['bot_id'], job['cutoff_seq'], evidence, sources)
-        if len(encode([dict(role=m.role, content=m.content) for m in messages]).encode()) > 49152:
-            # Explicit failure, not silent truncation of possibly important history.
-            raise ValueError('Brief input budget exceeded')
-        matters = retry(runtime.model, messages, lambda s: brief_matters.parse_reply(s, set(refs)), **runtime.retry_args) if evidence else []
-        markdown = (NOTICE + '\n\n' + brief_matters.render(matters)).rstrip()
-        result = dict(bot_id=job['bot_id'], cutoff_seq=job['cutoff_seq'], status='ready', protocol=job['protocol'],
-                      matters=matters, markdown=markdown, evidence_count=len(evidence), references=refs)
+    if job['result']:
         with store.lock, store.db:
-            store.db.execute('UPDATE brief_jobs SET result=? WHERE view_key=?', (encode(result), key))
-            store.db.execute("UPDATE views SET extracted=observed,rendered=observed,status='complete' WHERE view_key=?", (key,))
+            store.dequeue(key)
         return False
-    except Exception:
+    if row['head'] != job['cutoff_seq'] or row['observed'] > job['cutoff_seq']:
+        raise ValueError('Brief snapshot exceeds cutoff')
+    # Extract only. Do not run the human-readable tail writer.
+    with store.lock:
+        rows = store.db.execute('SELECT data FROM sources WHERE view_key=? AND seq>? ORDER BY seq LIMIT 5',
+                                (key, row['extracted'])).fetchall()
+    events = reference.focus_batch(key, [json.loads(r[0]) for r in rows])
+    if events:
+        runtime._extract(key, row, events)
+        return True
+    # No partial snapshot can be summarized, including empty lane results.
+    if row['observed'] != job['cutoff_seq'] or not row['completed']:
+        # Recheck under the ingestion lock before removing an idle partial snapshot.
         with store.lock, store.db:
-            store.db.execute("UPDATE views SET status='failed_model_or_protocol' WHERE view_key=?", (key,))
+            fresh = store.row(key)
+            waiting = not store.db.execute('SELECT 1 FROM sources WHERE view_key=? AND seq>? LIMIT 1',
+                                            (key, fresh['extracted'])).fetchone()
+            if waiting and not fresh['completed']:
+                store.dequeue(key)
         return False
+    evidence = store.evidence(key, limit=1001)
+    if len(evidence) > 1000:
+        raise CapacityError('Brief evidence budget exceeded')
+    with store.lock:
+        sources = [json.loads(r[0]) for r in store.db.execute('SELECT data FROM sources WHERE view_key=? ORDER BY seq LIMIT 2001', (key,))]
+    if len(sources) > 2000:
+        raise CapacityError('Brief source budget exceeded')
+    messages, refs = build_messages(row['session_id'], job['bot_id'], job['cutoff_seq'], evidence, sources)
+    if len(encode([dict(role=m.role, content=m.content) for m in messages]).encode()) > 49152:
+        # Explicit failure, not silent truncation of possibly important history.
+        raise CapacityError('Brief input budget exceeded')
+    matters = retry(runtime.model, messages, lambda s: brief_matters.parse_reply(s, set(refs)), **runtime.retry_args) if evidence else []
+    markdown = (NOTICE + '\n\n' + brief_matters.render(matters)).rstrip()
+    result = dict(bot_id=job['bot_id'], cutoff_seq=job['cutoff_seq'], status='ready', protocol=job['protocol'],
+                  matters=matters, markdown=markdown, evidence_count=len(evidence), references=refs)
+    with store.lock, store.db:
+        store.db.execute('UPDATE brief_jobs SET result=? WHERE view_key=?', (encode(result), key))
+        store.db.execute("UPDATE views SET extracted=observed,rendered=observed,status='complete' WHERE view_key=?", (key,))
+        store.clear_recovery(key)
+        store.dequeue(key)
+    return False

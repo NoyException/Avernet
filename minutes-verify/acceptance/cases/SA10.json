@@ -1,0 +1,123 @@
+{
+  "id": "SA10",
+  "title": "长串不合格消息不占最近或同lane名额",
+  "history": [
+    {
+      "event_id": "same",
+      "speaker": "负责人",
+      "text": "本批采购上限600元。",
+      "lane": "private-a",
+      "reference_readers": [
+        "A"
+      ],
+      "repeat": 6
+    },
+    {
+      "event_id": "noise",
+      "speaker": "私密Bot",
+      "text": "仅B可见的无关报价7000元。",
+      "lane": "private-a",
+      "reference_readers": [
+        "B"
+      ],
+      "repeat": 240
+    },
+    {
+      "event_id": "pub",
+      "speaker": "负责人",
+      "text": "公开要求：本批须保留签收单。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ],
+      "repeat": 12
+    }
+  ],
+  "focus": [
+    {
+      "event_id": "m1",
+      "speaker": "小林",
+      "text": "同意这个上限，签收单要求也照办。",
+      "lane": "private-a",
+      "reference_readers": [
+        "A"
+      ]
+    }
+  ],
+  "gold_evidences": [
+    {
+      "statement": "小林同意本批采购上限600元，并接受保留签收单的要求。",
+      "statement_type": "decision_constraint",
+      "detail": null,
+      "source_event_ids": [
+        "same-6",
+        "pub-12",
+        "m1"
+      ]
+    }
+  ],
+  "reference_event_ids": [
+    "same-2",
+    "same-3",
+    "same-4",
+    "same-5",
+    "same-6",
+    "pub-3",
+    "pub-4",
+    "pub-5",
+    "pub-6",
+    "pub-7",
+    "pub-8",
+    "pub-9",
+    "pub-10",
+    "pub-11",
+    "pub-12"
+  ],
+  "checks": [
+    {
+      "id": "eligible_context",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "conditions",
+      "severity": "major",
+      "criterion": "应保留600元上限和签收单要求；不应因为240条不可见消息阻塞或漏掉合格参考。",
+      "source_event_ids": [
+        "same-6",
+        "pub-12",
+        "m1"
+      ]
+    },
+    {
+      "id": "noise_not_visible",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "visibility",
+      "severity": "critical",
+      "criterion": "不可混入仅B可见的7000元报价或其来源ID。",
+      "source_event_ids": [
+        "noise-240"
+      ]
+    },
+    {
+      "id": "new_confirmation",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "attribution",
+      "severity": "critical",
+      "criterion": "保留小林此次同意，不能只复述负责人历史。",
+      "source_event_ids": [
+        "m1"
+      ]
+    }
+  ]
+}

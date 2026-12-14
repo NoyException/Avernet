@@ -49,3 +49,44 @@ async fn stable_view_returns_worker_result_after_reauthorization() {
     assert_eq!(app.read(query()).await.unwrap().editable_markdown,"private minutes");
     assert_eq!(sources.calls.load(Ordering::SeqCst),2);
 }
+
+
+struct RecoveringWorker { ingests: AtomicUsize, deny: bool }
+#[async_trait]
+impl MinutesWorkerPort for RecoveringWorker {
+    async fn read(&self,_:&str)->Result<SessionMinutes,ApplicationError> {
+        Ok(SessionMinutes {status:"live".into(),..Default::default()})
+    }
+    async fn ingest(&self,_:MinutesSourcePage)->Result<(),ApplicationError> {
+        let n = self.ingests.fetch_add(1,Ordering::SeqCst);
+        if self.deny { return Err(ApplicationError::forbidden("permission revoked")); }
+        if n < 6 { return Err(ApplicationError::internal("temporary worker outage")); }
+        Ok(())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn active_observer_recovers_after_more_than_five_transient_failures() {
+    let worker=Arc::new(RecoveringWorker {ingests:AtomicUsize::new(0),deny:false});
+    let app=SessionMinutesServiceImpl::new(Arc::new(Sources {calls:AtomicUsize::new(0),change_on_second:false,deny:false}),worker.clone());
+    app.start(query()).await.unwrap();
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+        tokio::time::advance(std::time::Duration::from_secs(60)).await;
+    }
+    tokio::task::yield_now().await;
+    assert!(worker.ingests.load(Ordering::SeqCst)>=7,"Observer must survive its fifth failure");
+    assert_eq!(app.read(query()).await.unwrap().status,"live");
+}
+
+#[tokio::test(start_paused = true)]
+async fn recovery_never_retries_authorization_failure() {
+    let worker=Arc::new(RecoveringWorker {ingests:AtomicUsize::new(0),deny:true});
+    let app=SessionMinutesServiceImpl::new(Arc::new(Sources {calls:AtomicUsize::new(0),change_on_second:false,deny:false}),worker.clone());
+    app.start(query()).await.unwrap();
+    tokio::task::yield_now().await;
+    tokio::time::advance(std::time::Duration::from_secs(300)).await;
+    tokio::task::yield_now().await;
+    assert_eq!(worker.ingests.load(Ordering::SeqCst),1);
+    assert_eq!(app.read(query()).await.unwrap().status,"paused");
+}

@@ -4,6 +4,7 @@ import os
 import time
 import urllib.request
 from dataclasses import asdict
+from .errors import CapacityError, ModelRetryError
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -29,7 +30,7 @@ class Model:
         body = json.dumps(dict(model=self.model, temperature=0, messages=[asdict(m) for m in messages],
                                max_tokens=8192, enable_thinking=False), ensure_ascii=False).encode()
         if len(body) > 131072:
-            raise ValueError('Model request exceeds 128 KiB')
+            raise CapacityError('Model request exceeds 128 KiB')
         request = urllib.request.Request(self.url, data=body, method='POST', headers={
             'Authorization': 'Bearer ' + self.api_key, 'Content-Type': 'application/json'})
         with urllib.request.build_opener(NoRedirect()).open(request, timeout=240) as response:
@@ -48,10 +49,16 @@ class Model:
 
 def retry(model, messages, decode, sleep=time.sleep):
     for attempt in range(3):
+        phase = 'model_transport'
         try:
-            return decode(model.complete(messages))
-        except Exception:
+            content = model.complete(messages)
+            phase = 'model_protocol'
+            return decode(content)
+        except CapacityError:
+            raise
+        except Exception as error:
             if attempt == 2:
-                # Never expose raw response, provider URL or HTTP body.
-                raise RuntimeError('Model transport or output validation failed after 3 attempts') from None
+                # Preserve only safe classification, never exception text, URL or provider body.
+                status = getattr(error, 'code', 0)
+                raise ModelRetryError(phase, type(error).__name__, status if type(status) is int else 0) from None
             sleep(0.3 * (attempt + 1))

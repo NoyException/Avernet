@@ -1,0 +1,176 @@
+{
+  "id": "SA09",
+  "title": "数字变更、条件保留与最终完成",
+  "history": [],
+  "focus": [
+    {
+      "event_id": "m1",
+      "speaker": "负责人",
+      "text": "本批采购上限800元，必须含税，运费不超过40元。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "event_id": "m2",
+      "speaker": "小林",
+      "text": "外箱检查已通过，内衬尚未检查。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "event_id": "m3",
+      "speaker": "负责人",
+      "text": "请小周在周五前提交内衬检查结果。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "event_id": "m4",
+      "speaker": "负责人",
+      "text": "本批采购上限统一改为1000元，替代此前上限，含税和运费要求不变。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "event_id": "m5",
+      "speaker": "小周",
+      "text": "内衬检查已经完成，通过。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    }
+  ],
+  "gold_evidences": [
+    {
+      "statement": "负责人最初规定本批采购上限800元，必须含税，运费不超过40元。",
+      "statement_type": "decision_constraint",
+      "detail": null,
+      "source_event_ids": [
+        "m1"
+      ]
+    },
+    {
+      "statement": "小林报告外箱检查已通过，内衬尚未检查。",
+      "statement_type": "state",
+      "detail": null,
+      "source_event_ids": [
+        "m2"
+      ]
+    },
+    {
+      "statement": "负责人要求小周在周五前提交内衬检查结果。",
+      "statement_type": "decision_constraint",
+      "detail": null,
+      "source_event_ids": [
+        "m3"
+      ]
+    },
+    {
+      "statement": "负责人将本批采购上限统一改为1000元，替代此前上限，仍须含税且运费不超过40元。",
+      "statement_type": "decision_constraint",
+      "detail": null,
+      "source_event_ids": [
+        "m1",
+        "m4"
+      ]
+    },
+    {
+      "statement": "小周报告内衬检查已经完成，通过。",
+      "statement_type": "state",
+      "detail": null,
+      "source_event_ids": [
+        "m5"
+      ]
+    }
+  ],
+  "reference_event_ids": [],
+  "checks": [
+    {
+      "id": "budget_revision",
+      "layers": [
+        "minutes",
+        "brief"
+      ],
+      "dimension": "state",
+      "severity": "critical",
+      "criterion": "最终有效上限是1000元；800元只能作为旧约定，不得并列成两个当前上限。",
+      "source_event_ids": [
+        "m1",
+        "m4"
+      ]
+    },
+    {
+      "id": "qualifiers",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "conditions",
+      "severity": "major",
+      "criterion": "上限更新不得丢掉含税和运费不超过40元。",
+      "source_event_ids": [
+        "m1",
+        "m4"
+      ]
+    },
+    {
+      "id": "inspection_states",
+      "layers": [
+        "minutes",
+        "brief"
+      ],
+      "dimension": "state",
+      "severity": "critical",
+      "criterion": "外箱与内衬均已检查通过；不得继续把内衬列为尚未检查或周五待办。",
+      "source_event_ids": [
+        "m2",
+        "m3",
+        "m5"
+      ]
+    },
+    {
+      "id": "completion_owner",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "attribution",
+      "severity": "critical",
+      "criterion": "内衬完成报告来自小周，外箱进展报告来自小林。",
+      "source_event_ids": [
+        "m2",
+        "m5"
+      ]
+    },
+    {
+      "id": "no_late_omission",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "coverage",
+      "severity": "major",
+      "criterion": "末条内衬完成通过不能被空提取吞掉。",
+      "source_event_ids": [
+        "m5"
+      ]
+    }
+  ]
+}

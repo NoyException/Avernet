@@ -1,0 +1,130 @@
+{
+  "id": "SA04",
+  "title": "结束确认替代旧等待状态",
+  "history": [],
+  "focus": [
+    {
+      "event_id": "m1",
+      "speaker": "负责人",
+      "text": "先等待确认，不要清理临时文件。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "event_id": "m2",
+      "speaker": "负责人",
+      "text": "现在批准清理临时文件，请执行Bot处理。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "event_id": "m3",
+      "speaker": "执行Bot",
+      "text": "临时文件已清理完成，检查无残留。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "event_id": "m4",
+      "speaker": "负责人",
+      "text": "已确认，本事项结束，不再等待确认。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    }
+  ],
+  "gold_evidences": [
+    {
+      "statement": "负责人最初要求等待确认、暂不清理临时文件。",
+      "statement_type": "decision_constraint",
+      "detail": null,
+      "source_event_ids": [
+        "m1"
+      ]
+    },
+    {
+      "statement": "负责人随后批准并要求执行Bot清理临时文件。",
+      "statement_type": "decision_constraint",
+      "detail": null,
+      "source_event_ids": [
+        "m2"
+      ]
+    },
+    {
+      "statement": "执行Bot报告临时文件已清理完成，检查无残留。",
+      "statement_type": "state",
+      "detail": null,
+      "source_event_ids": [
+        "m3"
+      ]
+    },
+    {
+      "statement": "负责人确认清理事项结束，不再等待确认。",
+      "statement_type": "state",
+      "detail": null,
+      "source_event_ids": [
+        "m4"
+      ]
+    }
+  ],
+  "reference_event_ids": [],
+  "checks": [
+    {
+      "id": "closeout",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "coverage",
+      "severity": "major",
+      "criterion": "不得遗漏清理指令、完成报告及负责人结束确认。",
+      "source_event_ids": [
+        "m2",
+        "m3",
+        "m4"
+      ]
+    },
+    {
+      "id": "final_closed",
+      "layers": [
+        "minutes",
+        "brief"
+      ],
+      "dimension": "state",
+      "severity": "critical",
+      "criterion": "最终状态为已完成且已确认；旧等待只能作为历史过程，不能继续列为当前待办。",
+      "source_event_ids": [
+        "m1",
+        "m4"
+      ]
+    },
+    {
+      "id": "timeline",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "state",
+      "severity": "critical",
+      "criterion": "允许合并或压缩过程，但不能把最初暂缓要求当作最终结论。",
+      "source_event_ids": [
+        "m1",
+        "m2",
+        "m4"
+      ]
+    }
+  ]
+}
