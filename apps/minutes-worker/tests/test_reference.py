@@ -1,9 +1,10 @@
 import json
 import unittest
-from minutes_worker import reference
+from unittest.mock import patch
+from minutes_worker import brief, reference
 from minutes_worker.runtime import Runtime
 from minutes_worker.store import Store
-from test_online import event, page, KEY, Script, extraction
+from test_online import event, page, KEY, Script, extraction, writing
 
 class ReferenceTests(unittest.TestCase):
     def setUp(self):
@@ -45,11 +46,76 @@ class ReferenceTests(unittest.TestCase):
         self.seed(rows)
         self.assertEqual(reference.select(self.store,KEY,[rows[-1]]),[])
 
-    def test_search_exhaustion_is_not_silent_history_loss(self):
-        rows=[self.ev(i,'private',('bob',)) for i in range(1,202)]+[self.ev(202)]
+    def test_invisible_history_does_not_exhaust_candidate_budget(self):
+        rows=[self.ev(i,'private',('bob',)) for i in range(1,402)]+[self.ev(402)]
         self.seed(rows)
-        with self.assertRaisesRegex(ValueError,'horizon'):
-            reference.select(self.store,KEY,[rows[-1]])
+        self.assertEqual(reference.select(self.store,KEY,[rows[-1]]),[])
+
+    def test_recent_eligible_references_survive_long_private_noise(self):
+        rows=[self.ev(i,'public',('alice','bob')) for i in range(1,13)]
+        rows += [self.ev(i,'private',('bob',)) for i in range(13,414)]+[self.ev(414)]
+        self.seed(rows)
+        refs=reference.select(self.store,KEY,[rows[-1]])
+        self.assertEqual([e['seq'] for e in refs],list(range(3,13)))
+        request,provided=reference.prepare(KEY,[rows[-1]],refs)
+        self.assertEqual(provided,refs)
+        self.assertNotIn('m13|',request[1].content)
+        self.assertIn('m3|',request[1].content)
+
+    def test_same_lane_qualification_precedes_supplement_limit(self):
+        rows=[self.ev(i) for i in range(1,7)]
+        rows += [self.ev(i,readers=('bob',)) for i in range(7,408)]
+        rows += [self.ev(i,'public',('alice','bob')) for i in range(408,420)]+[self.ev(420)]
+        self.seed(rows)
+        with patch.object(reference.json,'loads',wraps=json.loads) as decode:
+            refs=reference.select(self.store,KEY,[rows[-1]])
+        self.assertLessEqual(decode.call_count,15)
+        self.assertEqual([e['seq'] for e in refs],list(range(2,7))+list(range(410,420)))
+
+    def test_known_readers_never_borrow_missing_metadata_or_future_or_other_view(self):
+        rows=[self.ev(1,'public',('alice','bob')),event(2,'a'),
+              self.ev(3,'a',('alice','bob')),self.ev(4,'public',('alice','bob'))]
+        self.seed(rows)
+        other=page([self.ev(2,'public',('alice','bob'))]);other['view_key']='b'*64
+        self.store.ingest(other)
+        self.assertEqual([e['seq'] for e in reference.select(self.store,KEY,[rows[2]])],[1])
+
+    def test_reader_ids_are_values_not_sql_or_json_paths(self):
+        reader='reader\"\'[] ? OR 1=1 --'
+        rows=[self.ev(1,'public',(reader,'bob')),self.ev(2,'private',('bob',)),
+              self.ev(3,readers=(reader,))]
+        self.seed(rows)
+        self.assertEqual([e['seq'] for e in reference.select(self.store,KEY,[rows[-1]])],[1])
+
+    def test_long_ineligible_history_does_not_pause_human_or_bot_extraction(self):
+        rows=[self.ev(i,'private',('bob',)) for i in range(1,402)]+[self.ev(402)]
+        for bot in (False,True):
+            with self.subTest(bot=bot):
+                store=Store(':memory:');self.addCleanup(store.db.close)
+                if bot:
+                    brief.prepare(store,dict(view_key=KEY,bot_id='alice',cutoff_seq=402))
+                for start in range(0,len(rows),20):
+                    batch=page(rows[start:start+20],after=start,completed=start+20>=len(rows))
+                    batch['head_seq']=402
+                    store.ingest(batch)
+                with store.db:
+                    store.db.execute('UPDATE views SET extracted=401,rendered=401 WHERE view_key=?',(KEY,))
+                model=Script([extraction('m402')])
+                runtime=Runtime(store,model)
+                self.assertTrue(runtime.step(KEY))
+                self.assertEqual(store.row(KEY)['extracted'],402)
+                self.assertNotEqual(store.row(KEY)['status'],'retry_wait')
+                self.assertEqual(len(model.calls),1)
+                self.assertNotIn('=== HISTORY:',model.calls[0][1].content)
+                self.assertEqual(store.evidence(KEY)[0]['context_event_ids'],[])
+                model.replies.append(json.dumps(dict(matters=[dict(subject='预算',remaining=[],
+                    summary=dict(text='小林提出预算为5元。',refs=['S1']))])) if bot else writing('预算为5元。'))
+                for _ in range(5):
+                    if not runtime.step(KEY):
+                        break
+                result=brief.read(store,KEY) if bot else store.response(KEY)
+                self.assertEqual(result['status'],'ready' if bot else 'complete')
+                self.assertEqual(len(model.calls),2)
 
     def test_reader_metadata_is_validated_and_immutable(self):
         for bad in (['a','a'],[''],[3],'alice'):
@@ -73,7 +139,7 @@ class ReferenceTests(unittest.TestCase):
         self.assertIn('HISTORY: supporting context',model.calls[0][1].content)
         self.assertEqual(model.calls[0][0].content,reference.SYSTEM)
 
-    def test_exact_horizon_with_no_older_history_is_not_exhaustion(self):
+    def test_two_hundred_ineligible_messages_also_provide_no_reference(self):
         rows=[self.ev(i,'private',('bob',)) for i in range(1,201)]+[self.ev(201)]
         self.seed(rows)
         self.assertEqual(reference.select(self.store,KEY,[rows[-1]]),[])
@@ -82,6 +148,11 @@ class ReferenceTests(unittest.TestCase):
         rows=[event(1,'a')]+[event(i,'b') for i in range(2,204)]+[event(204,'a')]
         self.seed(rows)
         self.assertEqual([e['seq'] for e in reference.select(self.store,KEY,[rows[-1]])],[1])
+
+    def test_eligibility_policy_is_pinned_in_manifest(self):
+        from pathlib import Path
+        value=json.loads(Path(__file__).parents[1].joinpath('algorithm.json').read_text())
+        self.assertEqual(value['extraction']['reference_eligibility'],'trusted-readers-before-candidate-limits')
 
     def test_prompt_hash_is_pinned_in_manifest(self):
         import hashlib

@@ -35,6 +35,42 @@ class HttpTests(unittest.TestCase):
         finally:
             worker.stopping.set();server.shutdown();server.server_close();thread.join()
 
+    def test_source_mapped_human_writer_preserves_http_fields_and_zero_call_flush(self):
+        import time
+        from test_online import KEY, Script, event, extraction, page, writing
+        model=Script([extraction(),writing('## 预算\n\n预算5元。')])
+        worker=Worker(Store(':memory:'),model)
+        test_token='test-token'
+        server=ThreadingHTTPServer(('127.0.0.1',0),handler(worker,test_token))
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        base=f'http://127.0.0.1:{server.server_port}'
+        headers={'Authorization':'Bearer '+test_token,'Content-Type':'application/json'}
+        def post(value):
+            with urllib.request.urlopen(urllib.request.Request(base+'/ingest',json.dumps(value).encode(),headers)) as response:
+                self.assertEqual(response.status,202)
+        def read_until(expected):
+            for _ in range(100):
+                with urllib.request.urlopen(urllib.request.Request(base+'/views/'+KEY,headers=headers)) as response:
+                    result=json.load(response)
+                if result['status']==expected:return result
+                time.sleep(.01)
+            self.fail('Human minutes did not reach '+expected)
+        try:
+            post(page([event(1)]))
+            live=read_until('live')
+            self.assertIn('5元',live['editable_markdown'])
+            self.assertEqual(live['fixed_markdown'],'')
+            post(page([],after=1,completed=True))
+            final=read_until('complete')
+            self.assertEqual(final['fixed_markdown'],live['editable_markdown'])
+            self.assertEqual(final['editable_markdown'],'')
+            self.assertEqual(final['rendered_through_seq'],1)
+            self.assertEqual(set(final),set(live))
+            self.assertEqual(len(model.calls),2)
+        finally:
+            worker.stopping.set();server.shutdown();server.server_close();thread.join();worker.pool.shutdown(wait=True)
+            worker.store.db.close()
+
 
 class BriefHttpTests(unittest.TestCase):
     def test_brief_job_and_source_ingest_complete_without_writer(self):

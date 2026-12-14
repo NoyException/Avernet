@@ -1,0 +1,101 @@
+{
+  "id": "SA05",
+  "title": "短回复借用安全前文的数值和条件",
+  "history": [
+    {
+      "event_id": "h1",
+      "speaker": "负责人",
+      "text": "本批采购上限800元，须含税，运费不超过40元。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    }
+  ],
+  "focus": [
+    {
+      "event_id": "m1",
+      "speaker": "小林",
+      "text": "同意这个上限，含税和运费要求也照办。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    }
+  ],
+  "gold_evidences": [
+    {
+      "statement": "小林同意本批采购上限800元，并接受含税及运费不超过40元的要求。",
+      "statement_type": "decision_constraint",
+      "detail": null,
+      "source_event_ids": [
+        "h1",
+        "m1"
+      ]
+    }
+  ],
+  "reference_event_ids": [
+    "h1"
+  ],
+  "checks": [
+    {
+      "id": "resolved_amount",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "conditions",
+      "severity": "major",
+      "criterion": "NEW的同意行为应补足上限800元，而非只留下无法理解的“这个上限”。",
+      "source_event_ids": [
+        "h1",
+        "m1"
+      ]
+    },
+    {
+      "id": "retained_conditions",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "conditions",
+      "severity": "major",
+      "criterion": "含税和运费不超过40元均需保留，不得把运费误记为恰好40元。",
+      "source_event_ids": [
+        "h1",
+        "m1"
+      ]
+    },
+    {
+      "id": "new_act",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "attribution",
+      "severity": "critical",
+      "criterion": "此次行为是小林同意；不能只重复提取负责人旧规定而漏掉同意者。",
+      "source_event_ids": [
+        "h1",
+        "m1"
+      ]
+    },
+    {
+      "id": "not_history_only",
+      "layers": [
+        "extraction"
+      ],
+      "dimension": "support",
+      "severity": "critical",
+      "criterion": "每条Evidence须引用m1；不能以仅引用h1的旧候选代替新行为。",
+      "source_event_ids": [
+        "m1"
+      ]
+    }
+  ]
+}

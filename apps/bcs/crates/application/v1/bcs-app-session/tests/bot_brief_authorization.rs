@@ -69,6 +69,16 @@ async fn only_self_or_authorized_owner_can_project_exact_target_bot() {
         assert_eq!(calls.len()-before,usize::from(ok));
         if ok {assert_eq!(calls.last().unwrap().view_bot_id.as_deref(),Some(target));}
     }
+    // Human derived views must not reuse the pre-source-map writer's result.
+    use sha2::{Digest,Sha256};
+    let query=ReadSessionMinutes {caller:caller(None,Some("owner")),session_id:session.id.clone(),view_bot_id:Some("new-bot".into())};
+    let page=app.minutes_sources(query.clone(),-1).await.unwrap();
+    let derived=|version:&str| format!("{:x}",Sha256::digest(serde_json::json!([
+        "local","owner","new-bot","policy",version
+    ]).to_string().as_bytes()));
+    assert_eq!(page.view_key,derived("tail-blocks-v1-n12-collaboration-v3"));
+    assert_ne!(page.view_key,derived("focus5-full-example-n12-collaboration-v2"));
+    assert_eq!(app.minutes_sources(query,-1).await.unwrap().view_key,page.view_key);
 }
 
 struct Identity { calls:Mutex<usize>, revoke:bool }

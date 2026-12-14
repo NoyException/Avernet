@@ -35,7 +35,7 @@ def markdown_units(text):
         return _heading(line) or _fence(line) or _item(line) or table_at(k) or line.startswith('>')
     while i<n:
         if not lines[i].strip():i+=1;continue
-        start=i
+        start=i;complete=True
         setext=i+1<n and bool(re.fullmatch(r' {0,3}(?:=+|-+)\s*',lines[i+1]))
         if _heading(lines[i]) or setext:
             if heading_start is None:heading_start=i
@@ -44,10 +44,11 @@ def markdown_units(text):
         if heading_start is not None:start=heading_start;heading_start=None
         token=_fence(lines[i])
         if token:
-            char,size=token[1][0],len(token[1]);i+=1
+            char,size=token[1][0],len(token[1]);i+=1;complete=False
             while i<n:
                 close=_fence(lines[i]);i+=1
-                if close and close[1][0]==char and len(close[1])>=size and not close[2].strip():break
+                if close and close[1][0]==char and len(close[1])>=size and not close[2].strip():
+                    complete=True;break
             kind='fence'
         elif table_at(i):
             i+=2
@@ -72,6 +73,7 @@ def markdown_units(text):
                 if _heading(lines[i]) or _fence(lines[i]) or table_at(i):break
                 # Nonblank unindented text is a possible lazy list continuation.
                 i+=1
+            complete=nested_fence is None
             kind='list'
         elif lines[i].startswith(('    ','\t')):
             i+=1
@@ -102,7 +104,7 @@ def markdown_units(text):
             kind='paragraph'
         last=i-1
         while last>start and not lines[last].strip():last-=1
-        units.append(dict(start=starts[start],end=starts[last]+len(lines[last]),kind=kind))
+        units.append(dict(start=starts[start],end=starts[last]+len(lines[last]),kind=kind,complete=complete))
     if heading_start is not None:
         last=n-1
         while last>heading_start and not lines[last].strip():last-=1

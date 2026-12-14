@@ -93,7 +93,8 @@ class MatterRuntimeTests(unittest.TestCase):
         from test_online import KEY, extraction, event, page
         store, runtime, model = self.make([extraction(), '{"overview":[]}', '{"matters":[{}]}', 'bad'])
         store.ingest(page([event(1)], completed=True)); self.drain(runtime)
-        self.assertEqual(brief.read(store, KEY)['status'], 'failed_model_or_protocol')
+        self.assertEqual(brief.read(store, KEY)['status'], 'pending')
+        self.assertEqual(store.row(KEY)['status'], 'retry_wait')
         self.assertEqual(len(store.evidence(KEY)), 1)
         self.assertEqual(len(model.calls), 4)
         self.assertEqual(brief.read(store, KEY)['matters'], [])

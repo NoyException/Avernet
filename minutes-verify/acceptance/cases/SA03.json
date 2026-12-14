@@ -1,0 +1,91 @@
+{
+  "id": "SA03",
+  "title": "NO的说话者是Bot而非人类",
+  "history": [],
+  "focus": [
+    {
+      "event_id": "m1",
+      "speaker": "小林",
+      "text": "请确认你是否已经清理缓存。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "event_id": "m2",
+      "speaker": "执行Bot",
+      "text": "NO，我还没有清理缓存，正在等待管理员批准。",
+      "lane": "public",
+      "reference_readers": [
+        "A",
+        "B"
+      ]
+    }
+  ],
+  "gold_evidences": [
+    {
+      "statement": "小林要求执行Bot确认是否已经清理缓存。",
+      "statement_type": "decision_constraint",
+      "detail": null,
+      "source_event_ids": [
+        "m1"
+      ]
+    },
+    {
+      "statement": "执行Bot答复NO，尚未清理缓存，正在等待管理员批准。",
+      "statement_type": "state",
+      "detail": null,
+      "source_event_ids": [
+        "m2"
+      ]
+    }
+  ],
+  "reference_event_ids": [],
+  "checks": [
+    {
+      "id": "bot_no",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "attribution",
+      "severity": "critical",
+      "criterion": "NO及尚未清理的答复属于执行Bot，不能归到小林名下。",
+      "source_event_ids": [
+        "m2"
+      ]
+    },
+    {
+      "id": "not_done",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "state",
+      "severity": "critical",
+      "criterion": "缓存清理尚未完成；仍等待管理员批准，不能列为已完成。",
+      "source_event_ids": [
+        "m2"
+      ]
+    },
+    {
+      "id": "no_new_owner",
+      "layers": [
+        "extraction",
+        "minutes",
+        "brief"
+      ],
+      "dimension": "attribution",
+      "severity": "critical",
+      "criterion": "不能把批准者管理员写为清理执行者，或分派给新入群Bot。",
+      "source_event_ids": [
+        "m1",
+        "m2"
+      ]
+    }
+  ]
+}

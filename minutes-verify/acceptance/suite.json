@@ -1,0 +1,16 @@
+{
+  "schema": "minutes-semantic-acceptance-v1",
+  "rubric_version": 1,
+  "cases": [
+    "cases/SA01.json",
+    "cases/SA02.json",
+    "cases/SA03.json",
+    "cases/SA04.json",
+    "cases/SA05.json",
+    "cases/SA06.json",
+    "cases/SA07.json",
+    "cases/SA08.json",
+    "cases/SA09.json",
+    "cases/SA10.json"
+  ]
+}

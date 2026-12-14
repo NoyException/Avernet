@@ -1,4 +1,5 @@
 import json
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -29,6 +30,14 @@ class Script:
 def extraction(message='m1',statement='小林提出预算为5元。'):
     return json.dumps(dict(evidences=[dict(statement=statement,statement_type='proposal',detail=None,source_event_ids=[message])]))
 
+def writing(text, *ordinals):
+    ids = ['ev_'+hashlib.sha256(f'{KEY}:{i}'.encode()).hexdigest()[:20] for i in (ordinals or (1,))]
+    from minutes_worker.markdown_units import markdown_units
+    units = markdown_units(text)
+    starts = [0] + [u['start'] for u in units[1:]] + [len(text)]
+    return json.dumps(dict(tail_blocks=[dict(markdown=text[a:b],evidence_ids=ids)
+                                       for a,b in zip(starts,starts[1:])]),ensure_ascii=False)
+
 class OnlineTests(unittest.TestCase):
     def make(self,replies):
         store=Store(':memory:')
@@ -41,7 +50,7 @@ class OnlineTests(unittest.TestCase):
         self.fail('runtime did not drain')
 
     def test_midmeeting_read_and_zero_call_flush(self):
-        store,runtime,model=self.make([extraction(),'BODY:\n## 预算\n\n预算为5元。'])
+        store,runtime,model=self.make([extraction(),writing('## 预算\n\n预算为5元。')])
         store.ingest(page([event(1)]))
         self.assertTrue(runtime.step(KEY))
         self.assertEqual(store.response(KEY)['extracted_through_seq'],1)
@@ -65,13 +74,13 @@ class OnlineTests(unittest.TestCase):
         self.assertFalse(runtime.step(KEY))
         self.assertEqual(len(model.calls),3)
         self.assertEqual(store.response(KEY)['extracted_through_seq'],0)
-        self.assertTrue(store.response(KEY)['status'].startswith('failed'))
+        self.assertEqual(store.response(KEY)['status'],'retry_wait')
         store.ingest(page([event(1)]))
         runtime.step(KEY)
         self.assertEqual(len(model.calls),3,'periodic ingestion must not reset exhausted failures')
 
     def test_transport_retry_then_success(self):
-        store,runtime,model=self.make([TimeoutError(),'not json',extraction(),'BODY:\n- 预算：5元。'])
+        store,runtime,model=self.make([TimeoutError(),'not json',extraction(),writing('- 预算：5元。')])
         store.ingest(page([event(1)]))
         self.drain(runtime)
         self.assertEqual(store.response(KEY)['evidence_count'],1)
@@ -86,7 +95,7 @@ class OnlineTests(unittest.TestCase):
         self.assertEqual(len(model.calls),1)
 
     def test_lanes_never_share_reference_context_and_writer_is_chronological(self):
-        store,runtime,model=self.make([extraction('m1'),extraction('m2'),extraction('m3'),'BODY:\n- 已按时间记录。','BODY:\n- 已按时间记录。'])
+        store,runtime,model=self.make([extraction('m1'),extraction('m2'),extraction('m3'),writing('- 已按时间记录。',1,2),writing('- 已按时间记录。',1,2,3)])
         store.ingest(page([event(1,text='寒暄'),event(2,'private'),event(3)]))
         self.drain(runtime)
         self.assertNotIn('m2',model.calls[0][1].content)
@@ -96,7 +105,7 @@ class OnlineTests(unittest.TestCase):
 
     def test_invalid_source_ids_not_consumed_as_empty(self):
         with self.assertRaises(ValueError):parse_evidence(extraction('invented'),[event(1)],[])
-        with self.assertRaises(ValueError):parse_evidence(extraction('m1'),[event(2)],[event(1)])
+        with self.assertRaises(ValueError):parse_evidence(extraction('m0'),[event(2)],[event(1)])
 
     def test_replay_is_idempotent_and_mutation_or_gaps_fail(self):
         store=Store(':memory:')
@@ -113,7 +122,7 @@ class OnlineTests(unittest.TestCase):
             store=Store(path);store.ingest(page([event(1)]))
             first=Script([extraction()]);Runtime(store,first).step(KEY)
             store.db.close()
-            store=Store(path);second=Script(['BODY:\n预算5元。'])
+            store=Store(path);second=Script([writing('预算5元。')])
             self.drain(Runtime(store,second))
             self.assertEqual(len(second.calls),1)
             self.assertEqual(store.response(KEY)['rendered_through_seq'],1)
@@ -132,6 +141,6 @@ class OnlineTests(unittest.TestCase):
         out=store.response(KEY)
         self.assertEqual(out['evidence_count'],1)
         self.assertEqual(out['rendered_through_seq'],0)
-        self.assertTrue(out['status'].startswith('failed'))
+        self.assertEqual(out['status'],'retry_wait')
 
 if __name__=='__main__':unittest.main()

@@ -41,5 +41,5 @@ hex = { workspace = true }
 sha2 = { workspace = true }
 tempfile = { workspace = true }
 bytes = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 time = { workspace = true }

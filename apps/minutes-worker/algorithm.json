@@ -1,38 +1,42 @@
 {
   "id": "minutes-v2",
-  "specification": "minutes-verify/docs/方案v2.md",
+  "specification": "minutes-verify/docs/\u65b9\u6848v2.md",
   "extraction": {
     "strategy": "contiguous-visibility-runs",
+    "history_only_candidates": "warning-discard-after-validation",
     "focus_messages": 5,
+    "reference_eligibility": "trusted-readers-before-candidate-limits",
     "reference_recent": 10,
     "reference_same_lane_min": 5,
     "reference_max": 15,
-    "system_sha256": "1b83b19d9ff6eb55d9d64717277adf84dea4b00da097fd61fa62ed74ec91443d",
+    "system_sha256": "64910b2385c713773d4261a20af7f3c418c46396cb6e150a835ab94889b3a410",
     "reference_budget": "whole-then-head-tail",
     "reference_bytes": 32768,
     "message_bytes": 98304,
     "minimum_reference_bytes": 1024
   },
   "writer": {
-    "strategy": "stateless-full-tail",
+    "strategy": "source-mapped-full-tail",
     "window_lines": 12,
-    "system_sha256": "3c24f8a037c2a1da260ddc6fb369389a404df01ef2e9dc8edb4ae93a68935b61",
-    "markdown_units_sha256": "d3d357d2d53265f3dde4ba687f5f9785bc097a0df2558c789e2e37b184ad1a23"
+    "system_sha256": "ed6ae3bf287bdf0b54cf32aa87b5ceb3715a143ba9009051f0ba25acea2cc11e",
+    "markdown_units_sha256": "e9c75b5b7c6961dfdd17a32c0739493bfe3502b0cd36cd96b2521fe0a66b386b",
+    "protocol": "tail-blocks-v1",
+    "message_bytes": 98304,
+    "fixed_window_bytes": 32768,
+    "fixed_candidates": 64,
+    "block_spacing": "program-owned-minimum-blank-line"
   },
   "bot_brief": {
     "protocol": "matter-handover-v1",
-    "system_sha256": "deaec4472da711a53fa6e34e09534c9b0bdb955fa5ed1b3a35f31b63a48152dd"
+    "system_sha256": "d328ce76c9d61531b51b845bfeb194c3c708f8b2674c5f283f3dded9fbb7b37f"
   },
-  "constraints": {
-    "strategy": "latest-visible-complete-item-version",
-    "implementation": "constraint_items.py",
-    "write_protocol": "constraint_item_updates.py",
-    "system_sha256": "f2f9725e31e2f59bec937910e6485bee0ec5d3c247e93d974daf54c20aae4e2c"
+  "recovery": {
+    "strategy": "durable-stage-backoff",
+    "base_delay_seconds": 5,
+    "max_delay_seconds": 300,
+    "poll_seconds": 1,
+    "capacity": "blocked-explicit-resume",
+    "max_steps_per_dispatch": 32
   },
-  "history": {
-    "strategy": "authorized-evidence-bm25",
-    "snapshot_schema": "minutes-evidence-v2",
-    "budget": "whole-record-character-only"
-  },
-  "state_schema": 2
+  "state_schema": 4
 }

@@ -40,7 +40,7 @@ impl SessionMessageService for SessionServiceImpl {
             limit: 20, before: None,
         }, after).await.map_err(map_group_use_case_error)?;
         page.view_key = format!("{:x}", Sha256::digest(serde_json::json!([
-            self.env, user.id, actor, page.view_key, "focus5-full-example-n12-collaboration-v2"
+            self.env, user.id, actor, page.view_key, "tail-blocks-v1-n12-collaboration-v3"
         ]).to_string().as_bytes()));
         Ok(page)
     }

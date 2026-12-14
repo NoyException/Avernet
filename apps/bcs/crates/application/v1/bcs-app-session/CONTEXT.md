@@ -112,7 +112,19 @@ projection and MinutesWorkerPort. It manages at most 16 process-local, renewable
 Markdown; periodic ingest rechecks policy before supplying sources. No LLM I/O,
 HTTP types or concrete Worker clients here. Tokio timers run outside locks.
 BCS restart requires explicit lease renewal; Worker checkpoints survive separately.
-Tests include online_minutes.rs and the existing Session authorization contracts.
+Transient source/Worker failures retry at15/30/60s for the remaining lease rather
+than ending observation after five failures. Authorization/policy/NotFound failures
+still terminate the lease. Logs contain only a safe view tag/count, not error bodies.
+No new per-tick reads: one metadata authorization projection plus one <=20-row page
+projection, with existing per-projection metadata/join-window reads unchanged.
+Tests include online_minutes.rs (paused-time outage/revocation recovery) and the
+existing Session authorization contracts.
+Human minutes derived keys bind tail-blocks-v1-n12-collaboration-v3, isolating the
+source-mapped bounded-context writer from earlier results. No new history reads,
+BCS schema/config or permissions change. Deploy with Worker schema4 and a fresh
+Worker database; retain the previous Worker database/config for rollback. Bot
+brief keys and matter-handover-v1 are unchanged. bot_brief_authorization.rs also
+asserts the exact human view binding and stable rereads.
 
 ## Explicit Bot historical brief
 
