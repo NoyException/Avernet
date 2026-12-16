@@ -1,0 +1,21 @@
+{
+  "family": "change",
+  "session": "lab-session",
+  "auth": "ME_AUTH_MANAGER",
+  "manager": true,
+  "head": 3,
+  "complete": false,
+  "limited": false,
+  "events": [
+    {"event_id":"m1","seq":1,"speaker":"actor-A","occurred_at":1700000000001,"text":"我判断库存够周四发货。"},
+    {"event_id":"m2","seq":2,"speaker":"actor-B","occurred_at":1700000000002,"text":"我已按周四预约，通知还没发。"},
+    {"event_id":"m3","seq":3,"speaker":"actor-A","occurred_at":1700000000003,"text":"撤回刚才的判断，库存不够，改周五。"}
+  ],
+  "brief": {
+    "bot_id":"lab-bot",
+    "marker":"m2",
+    "cutoff":2,
+    "visible":{"m1":1,"m2":2},
+    "forbid":["改周五"]
+  }
+}

@@ -1,5 +1,7 @@
 # 默认方案 v2
 
+当前 BCS 原生实现请从[真实模型与 Singlebox E2E 检验包](e2e/README.md)开始，逐项预期见[验收卡](e2e/checks.md)。下文是历史离线方案。旧交付工具会包含会话和调用产物，请勿用于内部回放报告。
+
 - [算法说明](docs/方案v2.md)
 - [可运行实现、启动与测试](../apps/minutes-worker/README.md)
 - [接口与接入范围](../docs/specs/2026-10-20-bcs-minutes-integration/spec.md)
