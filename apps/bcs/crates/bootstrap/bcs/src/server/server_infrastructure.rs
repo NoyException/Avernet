@@ -373,12 +373,12 @@ impl BcsServer {
         ) = {
             let env = crate::env::resolve_env();
             info!(env = %env, db_plugin = %db_kind, "DB-backed session and message storage initialized");
-            let session_repo = match db_kind {
+            let session_store = match db_kind {
                 DbPluginKind::LocalSqlite => {
-                    Arc::new(MySqlSessionStore::sqlite(db_plugin.clone(), env.clone()))
+                    MySqlSessionStore::sqlite(db_plugin.clone(), env.clone())
                 }
                 DbPluginKind::Mysql => {
-                    Arc::new(MySqlSessionStore::new(db_plugin.clone(), env.clone()))
+                    MySqlSessionStore::new(db_plugin.clone(), env.clone())
                 }
                 DbPluginKind::External(provider) => {
                     panic!(
@@ -387,6 +387,11 @@ impl BcsServer {
                     )
                 }
             };
+            let session_repo = Arc::new(session_store.with_minutes_history(
+                config.message_history.new_participant_visible_limit, cutoff_timestamp,
+                manager_worker_cutoff_timestamp, config.message_history.state_machine_cutoff_timestamp,
+                config.state_machine_history.persistence_enabled,
+            ));
             let message_repo: Arc<dyn MessageRepoPort> = match db_kind {
                 DbPluginKind::LocalSqlite => {
                     Arc::new(MySqlMessageStore::sqlite(db_plugin.clone(), env))
@@ -568,6 +573,7 @@ impl BcsServer {
         let a2a_chat_runs: Arc<dyn A2aChatRunService> = a2a_chat_impl.clone();
         let a2a_chat_runs = maybe_wrap_a2a_chat_runs(&config, a2a_chat_runs);
         let direct_chat_run_snapshot: Arc<dyn DirectChatRunSnapshotPort> = a2a_chat_impl.clone();
+        let minutes_queue = message_flow_builder.minutes_queue();
         let use_cases = build_use_case_bundle(
             &config,
             message_flow_builder.system_queue_port(),
@@ -784,6 +790,10 @@ impl BcsServer {
             bot_authority.core.clone(),
             edge_grant_store.clone(),
         );
+
+        openapi_v1 = crate::online_minutes::wire(openapi_v1,session_repo.clone(),
+            Arc::new(bcs_minutes_store::SqlMinutesRepo::new(db_plugin.clone(),crate::env::resolve_env(),db_flavor)),
+            minutes_queue, minutes_model(&config,&extensions)?);
 
         let directed_repo = Arc::new(bcs_edge_permission_store::DbDirectedEdgeStore::new(
             db_plugin.clone(), db_flavor, bot_authority_env.clone(),

@@ -66,3 +66,9 @@ SQLite 046 / MySQL 048 add the public distributed runtime immutable archive.
 SQLite upgrade tests preserve the prior history and retained object bytes across
 restarts. The MySQL table shape is statically checked; real MySQL/OceanBase
 acceptance is not implied by those checks.
+
+SQLite 049 and MySQL 052 install minutes checkpoints, private join intents
+and source versions. The delivery backfill and subsequent triggers use the
+same cancellation and unsent-terminal rules as display history. Ordered
+prefix reads depend on the 16 levels maintained in bcs_minutes_ranges.
+See [message storage](../bcs-message-store/CONTEXT.md) for the reader contract.

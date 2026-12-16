@@ -29,6 +29,7 @@ pub mod event;
 pub mod group;
 pub mod invite_code;
 pub mod message;
+pub mod minutes;
 pub mod message_delivery;
 pub mod organization;
 pub mod permission_profile;

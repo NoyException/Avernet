@@ -33,6 +33,7 @@ use bcs_service_api::{
 /// Routes between new-group persistence (MessageRepoPort) and old-group
 /// fallback based on group.created_at >= cutoff.
 pub struct MessageService {
+    minutes_windows: minutes::MinutesWindows,
     message_repo: Arc<dyn MessageRepoPort>,
     fallback: Arc<dyn GroupMessageHistoryService>,
     session_repo: Arc<dyn SessionRepoPort>,
@@ -124,6 +125,7 @@ impl MessageService {
             pending_messages,
             cutoff_timestamp,
             manager_worker_cutoff_timestamp,
+            minutes_windows: Default::default(),
             new_participant_visible_limit,
             default_page_limit,
             max_page_limit,
@@ -383,9 +385,20 @@ use projection::*;
 
 #[async_trait]
 impl GroupMessageHistoryService for MessageService {
+    async fn minutes_marker(&self, session: &str, message: &str) -> Result<Option<i64>, GroupUseCaseError> {
+        self.message_repo.get_message_by_id(session, message).await
+            .map(|row| row.map(|m| m.session_seq))
+            .map_err(|e| GroupUseCaseError::Service(ServiceError::InternalError(e.to_string())))
+    }
+
     async fn minutes_sources(&self, cmd: SessionHistoryCommand, after: i64)
         -> Result<bcs_service_api::application::v1::MinutesSourcePage, GroupUseCaseError> {
-        self.read_minutes_sources(cmd, after).await
+        self.read_minutes_sources(cmd, after, None).await
+    }
+
+    async fn minutes_slice(&self, cmd: SessionHistoryCommand, after: i64, through: Option<i64>)
+        -> Result<bcs_service_api::types::minutes::MinutesSourcePage, GroupUseCaseError> {
+        self.read_minutes_sources(cmd, after, through).await
     }
 
     async fn get_history(

@@ -239,25 +239,21 @@ impl MySqlSessionStore {
         session_id: &str,
         participant: Participant,
     ) -> ServiceResult<Session> {
-        // TODO(phase-2): wrap SELECT + UPDATE + materialize INSERT in a DbPlugin transaction once supported.
-        let select_cols = self.select_cols();
-        let select_sql = format!(
-            "SELECT {select_cols} FROM bcs_group_sessions \
-             WHERE env = ? AND session_id = ? LIMIT 1"
-        );
-        let rows = self
-            .db
-            .query(DbStatement::with_params(
-                &select_sql,
-                vec![DbValue::from(self.env.as_str()), DbValue::from(session_id)],
-            ))
-            .await
-            .map_err(|e| ServiceError::InternalError(format!("session db: {e}")))?;
-        let row = rows
-            .into_iter()
-            .next()
+        // A concurrent append can advance the head without changing membership.
+        // Only retry a rolled-back CAS, never an unknown transaction outcome.
+        for _ in 0..4 {
+            if let Some(added) = self.try_add_at_head(session_id, &participant).await? {
+                return Ok(added);
+            }
+        }
+        Err(ServiceError::Conflict(format!("Session '{session_id}' changed during participant addition")))
+    }
+
+    async fn try_add_at_head(
+        &self, session_id: &str, participant: &Participant,
+    ) -> ServiceResult<Option<Session>> {
+        let (mut current, stored) = self.load_with_raw_participants(session_id).await?
             .ok_or_else(|| ServiceError::SessionNotFound(session_id.to_string()))?;
-        let mut current = row_to_session(&row)?;
 
         // Idempotent: if bot already in list, return current state unchanged.
         if current
@@ -265,7 +261,7 @@ impl MySqlSessionStore {
             .iter()
             .any(|p| p.bot_uuid == participant.bot_uuid)
         {
-            return Ok(current);
+            return Ok(Some(current));
         }
         let group_id = current.group_id.clone();
         let bot_uuid = participant.bot_uuid.clone();
@@ -287,7 +283,7 @@ impl MySqlSessionStore {
         let join_seq_str = join_seq_json.to_string();
         current.participant_join_seq = Some(join_seq_json);
 
-        current.participants.push(participant);
+        current.participants.push(participant.clone());
         current.updated_at = current_millis();
         let new_json = serde_json::to_string(&current.participants)
             .map_err(|e| ServiceError::SessionInvalidParams(format!("participants: {e}")))?;
@@ -295,21 +291,18 @@ impl MySqlSessionStore {
         let update_sql = format!(
             "UPDATE bcs_group_sessions \
              SET participants = ?, participant_join_seq = ?, {} \
-             WHERE env = ? AND session_id = ?",
+             WHERE env = ? AND session_id = ? AND participants = ? AND current_msg_seq = ?",
             self.flavor.set_modified_now(),
         );
-        self.db
-            .execute(DbStatement::with_params(
+        let mut steps = vec![DbTransactionStep::ExecuteChecked { statement: DbStatement::with_params(
                 &update_sql,
                 vec![
                     DbValue::from(new_json.as_str()),
                     DbValue::from(join_seq_str.as_str()),
                     DbValue::from(self.env.as_str()),
-                    DbValue::from(session_id),
+                    DbValue::from(session_id), stored.into(), join_seq.into(),
                 ],
-            ))
-            .await
-            .map_err(|e| ServiceError::InternalError(format!("session db: {e}")))?;
+            ), expected_affected_rows: 1 }];
 
         // Materialized side-table: upsert presence row (idempotent).
         let upsert_sql = format!(
@@ -321,8 +314,7 @@ impl MySqlSessionStore {
             self.flavor
                 .on_conflict_nothing(&["env", "session_id", "bot_uuid"]),
         );
-        self.db
-            .execute(DbStatement::with_params(
+        steps.push(DbTransactionStep::Execute(DbStatement::with_params(
                 &upsert_sql,
                 vec![
                     DbValue::from(self.env.as_str()),
@@ -331,9 +323,13 @@ impl MySqlSessionStore {
                     DbValue::from(bot_uuid.as_str()),
                     DbValue::from(role_str),
                 ],
-            ))
-            .await
-            .map_err(|e| ServiceError::InternalError(format!("session db: {e}")))?;
+            )));
+        self.append_minutes_join(&current, &mut steps);
+        match self.db.transaction(steps).await {
+            Ok(_) => {}
+            Err(DbError::ConditionFailed { expected: 1, actual: 0 }) => return Ok(None),
+            Err(e) => return Err(ServiceError::InternalError(format!("session db: {e}"))),
+        }
 
         info!(
             session_id = %session_id,
@@ -341,7 +337,7 @@ impl MySqlSessionStore {
             join_seq,
             "participant added with join_seq recorded"
         );
-        Ok(current)
+        Ok(Some(current))
     }
 }
 
@@ -350,16 +346,34 @@ impl MySqlSessionStore {
         &self,
         command: AddSessionParticipantWithEvent,
     ) -> ServiceResult<Session> {
-        let (mut candidate, stored_participants_json) = self
-            .load_with_raw_participants(&command.session_id)
-            .await?
-            .ok_or_else(|| ServiceError::SessionNotFound(command.session_id.clone()))?;
+        let mut previous_head = None;
+        for _ in 0..4 {
+            let (candidate, stored) = self.load_with_raw_participants(&command.session_id)
+                .await?.ok_or_else(|| ServiceError::SessionNotFound(command.session_id.clone()))?;
+            // An unchanged head after a failed lock means a roster conflict.
+            if previous_head == Some(candidate.current_msg_seq) {
+                break;
+            }
+            previous_head = Some(candidate.current_msg_seq);
+            if let Some(added) = self.try_add_with_event_at_head(&command, candidate, stored).await? {
+                return Ok(added);
+            }
+        }
+        Err(ServiceError::Conflict(format!(
+            "Session '{}' changed during participant addition", command.session_id
+        )))
+    }
+
+    async fn try_add_with_event_at_head(
+        &self, command: &AddSessionParticipantWithEvent, mut candidate: Session,
+        stored_participants_json: String,
+    ) -> ServiceResult<Option<Session>> {
         if candidate
             .participants
             .iter()
             .any(|participant| participant.bot_uuid == command.participant.bot_uuid)
         {
-            return Ok(candidate);
+            return Ok(Some(candidate));
         }
         if serde_json::to_value(&candidate.participants).ok()
             != serde_json::to_value(&command.expected_participants).ok()
@@ -384,7 +398,7 @@ impl MySqlSessionStore {
         );
         let join_seq_json = serde_json::Value::Object(join_map);
         candidate.participant_join_seq = Some(join_seq_json.clone());
-        candidate.participants.push(command.participant);
+        candidate.participants.push(command.participant.clone());
         candidate.updated_at = current_millis();
         validate_session_event_scope(&candidate, &command.event)?;
 
@@ -392,7 +406,7 @@ impl MySqlSessionStore {
             .map_err(|error| ServiceError::SessionInvalidParams(error.to_string()))?;
         let lock_sql = format!(
             "SELECT session_id FROM bcs_group_sessions \
-             WHERE env = ? AND session_id = ? AND participants = ?{}",
+             WHERE env = ? AND session_id = ? AND participants = ? AND current_msg_seq = ?{}",
             transaction_lock_suffix(self.flavor),
         );
         let update_sql = format!(
@@ -415,7 +429,7 @@ impl MySqlSessionStore {
                 vec![
                     DbValue::from(self.env.as_str()),
                     DbValue::from(command.session_id.as_str()),
-                    DbValue::from(stored_participants_json.as_str()),
+                    DbValue::from(stored_participants_json.as_str()), candidate.current_msg_seq.into(),
                 ],
             )),
             DbTransactionStep::Execute(DbStatement::with_transaction_params(
@@ -439,6 +453,7 @@ impl MySqlSessionStore {
                 ],
             )),
         ];
+        self.append_minutes_join(&candidate, &mut steps);
         let event_plan = EventAppendTransactionPlan::build(
             &command.event,
             self.flavor,
@@ -448,43 +463,18 @@ impl MySqlSessionStore {
             ServiceError::InternalError(format!("prepare Session participant Event: {error}"))
         })?;
         steps.extend(event_plan.steps);
-        self.db.transaction(steps).await.map_err(|error| {
-            if transaction_lock_row_is_missing(&error) {
-                // The CAS lock row vanished: a concurrent writer changed or
-                // deleted the session between the pre-check read and the lock.
-                ServiceError::Conflict(format!(
-                    "Session '{}' changed during participant addition",
-                    command.session_id
-                ))
-            } else {
-                ServiceError::InternalError(format!("session db: {error}"))
-            }
-        })?;
-        Ok(candidate)
+        match self.db.transaction(steps).await {
+            Ok(_) => Ok(Some(candidate)),
+            Err(error) if transaction_lock_row_is_missing(&error) => Ok(None),
+            Err(error) => Err(ServiceError::InternalError(format!("session db: {error}"))),
+        }
     }
 }
 
 impl MySqlSessionStore {
     pub(super) async fn repo_remove_participant(&self, session_id: &str, bot_uuid: &str) -> ServiceResult<Session> {
-        // TODO(phase-2): wrap in a DbPlugin transaction once supported.
-        let select_cols = self.select_cols();
-        let select_sql = format!(
-            "SELECT {select_cols} FROM bcs_group_sessions \
-             WHERE env = ? AND session_id = ? LIMIT 1"
-        );
-        let rows = self
-            .db
-            .query(DbStatement::with_params(
-                &select_sql,
-                vec![DbValue::from(self.env.as_str()), DbValue::from(session_id)],
-            ))
-            .await
-            .map_err(|e| ServiceError::InternalError(format!("session db: {e}")))?;
-        let row = rows
-            .into_iter()
-            .next()
+        let (mut current, stored) = self.load_with_raw_participants(session_id).await?
             .ok_or_else(|| ServiceError::SessionNotFound(session_id.to_string()))?;
-        let mut current = row_to_session(&row)?;
 
         let before = current.participants.len();
         current.participants.retain(|p| p.bot_uuid != bot_uuid);
@@ -500,23 +490,19 @@ impl MySqlSessionStore {
         let update_sql = format!(
             "UPDATE bcs_group_sessions \
              SET participants = ?, {} \
-             WHERE env = ? AND session_id = ?",
+             WHERE env = ? AND session_id = ? AND participants = ?",
             self.flavor.set_modified_now(),
         );
-        self.db
-            .execute(DbStatement::with_params(
+        let update = DbTransactionStep::ExecuteChecked { statement: DbStatement::with_params(
                 &update_sql,
                 vec![
                     DbValue::from(new_json.as_str()),
                     DbValue::from(self.env.as_str()),
-                    DbValue::from(session_id),
+                    DbValue::from(session_id), stored.into(),
                 ],
-            ))
-            .await
-            .map_err(|e| ServiceError::InternalError(format!("session db: {e}")))?;
+            ), expected_affected_rows: 1 };
 
-        self.db
-            .execute(DbStatement::with_params(
+        let remove = DbTransactionStep::Execute(DbStatement::with_params(
                 "DELETE FROM bcs_session_participants \
                  WHERE env = ? AND session_id = ? AND bot_uuid = ?",
                 vec![
@@ -524,7 +510,8 @@ impl MySqlSessionStore {
                     DbValue::from(session_id),
                     DbValue::from(bot_uuid),
                 ],
-            ))
+            ));
+        self.db.transaction(vec![update, remove])
             .await
             .map_err(|e| ServiceError::InternalError(format!("session db: {e}")))?;
 

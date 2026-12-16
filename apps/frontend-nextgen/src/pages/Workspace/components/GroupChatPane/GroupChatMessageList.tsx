@@ -81,7 +81,8 @@ export function GroupChatMessageList({
   // 历史面板定位：滚动到目标消息行（与 chat 页 ChatMessageList 同构的 data-message-id DOM 手法）。
   useEffect(() => {
     if (!highlightMessageId || !listRootRef.current) return;
-    const target = listRootRef.current.querySelector(`[data-message-id="${highlightMessageId}"]`);
+    const target = Array.from(listRootRef.current.querySelectorAll<HTMLElement>('[data-message-id]'))
+      .find(node => node.dataset.messageId === highlightMessageId);
     if (target instanceof HTMLElement) target.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [highlightMessageId]);
   const setListRootRef = useCallback(

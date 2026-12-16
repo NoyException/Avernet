@@ -52,6 +52,7 @@ pub struct MySqlSessionStore {
     pub(crate) db: Arc<dyn DbPlugin>,
     pub(crate) env: String,
     pub(crate) flavor: DbSqlFlavor,
+    pub(super) minutes_history: String,
 }
 
 impl MySqlSessionStore {
@@ -59,6 +60,7 @@ impl MySqlSessionStore {
         Self {
             db,
             env,
+            minutes_history: String::new(),
             flavor: DbSqlFlavor::Mysql,
         }
     }
@@ -67,6 +69,7 @@ impl MySqlSessionStore {
         Self {
             db,
             env,
+            minutes_history: String::new(),
             flavor: DbSqlFlavor::Sqlite,
         }
     }
@@ -550,6 +553,7 @@ impl GroupSessionMetricsSnapshotPort for MySqlSessionStore {
 
 #[async_trait]
 impl SessionRepoPort for MySqlSessionStore {
+    fn minutes_joins(self: Arc<Self>) -> Option<Arc<dyn bcs_service_api::port::repo::minutes::MinutesJoinRepoPort>> { Some(self) }
     async fn validate_session_registry(&self) -> ServiceResult<()> { self.repo_validate_session_registry().await }
     async fn ensure_direct_session(&self, id: &str) -> ServiceResult<bcs_service_api::port::repo::session_registry::SessionRegistration> { self.repo_ensure_direct_session(id).await }
     async fn session_registration(&self, id: &str) -> ServiceResult<Option<bcs_service_api::port::repo::session_registry::SessionRegistration>> { self.repo_session_registration(id).await }
@@ -763,3 +767,6 @@ mod mysql_operations_operations_2;
 
 #[path = "mysql_operations/operations_3.rs"]
 mod mysql_operations_operations_3;
+
+#[path = "mysql_minutes.rs"]
+mod minutes;

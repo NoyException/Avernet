@@ -134,3 +134,20 @@ async fn sqlite_window_bounds_dense_projection_reads_and_fails_without_shifting_
     db.execute(DbStatement::new("DROP TABLE bcs_messages")).await.unwrap();
     assert!(repo.resolve_history_window_start(session, 10, 5).await.is_err());
 }
+
+#[tokio::test]
+async fn sqlite_two_thousand_position_window_uses_four_indexed_batches() {
+    let db = sqlite_db().await;
+    db.execute(DbStatement::new(
+        "WITH RECURSIVE positions(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM positions WHERE i<2000)
+         INSERT INTO bcs_messages (message_id,group_id,session_id,session_seq,env,sender_id,
+            sender_type,message_type,content,visibility_domain,created_at)
+         SELECT 'window-'||i,'contract-group','contract-group:abcd1234',i,'dev','a',
+            'bot','chat','{}','chat',i FROM positions"
+    )).await.unwrap();
+    let counted = Arc::new(CountReads { inner: db, reads: 0.into() });
+    let repo = MySqlMessageStore::sqlite(counted.clone(), "dev".into());
+    let from = repo.resolve_history_window_start("contract-group:abcd1234", 2000, 2000).await.unwrap();
+    assert_eq!(from, 1);
+    assert_eq!(counted.reads.load(std::sync::atomic::Ordering::Relaxed), 4);
+}

@@ -318,6 +318,34 @@ pub enum MessageOwnerFilter {
     PublicOrOwner(String),
 }
 
+impl MessageOwnerFilter {
+    pub fn allows(&self, message: &PersistedMessage) -> bool {
+        let owner = message.owner_bot_id.as_ref();
+        let display = |worker: &String| owner.is_none()
+            && &message.sender_id == worker && message.message_type == "chat"
+            && message.client_msg_id.as_deref().is_some_and(|id| id.starts_with("task-display:"))
+            && message.visibility_domain == Some(MessageVisibilityDomain::ManagerWorker)
+            && message.audience == Some(MessageAudience::FullOnly);
+        match self {
+            Self::Any => true,
+            Self::IsNull => owner.is_none(),
+            Self::Eq(id) => owner == Some(id),
+            Self::WorkerHistory(id) => owner == Some(id) || display(id),
+            Self::WorkerTaskDisplay(id) => display(id),
+            Self::PublicOrOwner(id) => owner.is_none_or(|v| v == id),
+        }
+    }
+
+    pub fn allows_history(&self, message: &PersistedMessage, from: Option<i64>, human: Option<&HumanMessageView>) -> bool {
+        self.allows(message) && message.message_type != "run_reply"
+            && (message.message_type != STATE_MACHINE_HUMAN_INPUT_PROMPT_MESSAGE_TYPE
+                || human.is_some_and(|view| view.scope == MessageViewScope::Participant))
+            && (from.is_none_or(|n| message.session_seq >= n)
+                || crate::state_machine_history::is_supplemental_history(message))
+            && human.is_none_or(|view| view.allows(message))
+    }
+}
+
 impl Default for MessageOwnerFilter {
     fn default() -> Self {
         Self::Any

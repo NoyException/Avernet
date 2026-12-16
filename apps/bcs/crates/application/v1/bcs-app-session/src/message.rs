@@ -1,9 +1,53 @@
 use super::*;
-use bcs_service_api::application::v1::{ReadBotBrief, MinutesSourcePage};
+use bcs_service_api::application::v1::{AuthenticatedUser, ReadBotBrief, MinutesSourcePage};
+
+// A prompt or algorithm change must invalidate both human and Bot projections.
+use bcs_service_api::types::minutes::{MINUTES_ALGORITHM, MINUTES_PROMPTS};
 
 #[async_trait]
 impl SessionMessageService for SessionServiceImpl {
+    async fn minutes_policy(&self, caller: AuthenticatedCaller, session: &str, enable: Option<bool>)
+        -> Result<bool, ApplicationError> {
+        let user = require_authenticated_user(&caller)?;
+        let principal = Principal::human(AuthenticatedUser { id:user.id.clone(), username:user.username.clone(),
+            display_name:None, full_name:None },caller.tenant.clone(),Default::default());
+        self.load_session_for_manage(&principal, session).await?;
+        let store = self.session_repo.clone().minutes_joins()
+            .ok_or_else(|| ApplicationError::internal("Join outbox unavailable"))?;
+        store.policy(session, caller.tenant.as_deref(), enable).await.map_err(map_service_error)
+    }
+
+    async fn validate_minutes_join(&self, join: &bcs_service_api::core::minutes::MinutesJoin) -> Result<(), ApplicationError> {
+        let invalid = || ApplicationError::forbidden("Expired Bot membership");
+        let session = self.session_repo.read_authorization_snapshot(&join.session).await
+            .map_err(map_service_error)?.ok_or_else(invalid)?;
+        if !session.live || !session.participants.iter().any(|p| p.actor_id==join.bot && p.actor_kind==ActorKind::Bot
+            && serde_json::json!([p.role, p.effective_mode, p.message_view_scope,
+                session.message_visibility_version]).to_string()==join.membership)
+            || session.participant_join_seq.as_ref().and_then(|v| v.get(&join.bot)).and_then(|v| v.as_i64())!=Some(join.cutoff) {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    async fn bot_brief_marker(&self, query: ReadBotBrief, id: &str) -> Result<i64, ApplicationError> {
+        let unavailable = || ApplicationError::invalid("brief_marker", "Unknown or invisible marker");
+        let meta = self.bot_brief_sources(query.clone(), -1).await?;
+        let seq = self.history.minutes_marker(&query.session_id, id).await.map_err(map_group_use_case_error)?
+            .filter(|seq| *seq > 0 && *seq <= meta.head_seq).ok_or_else(unavailable)?;
+        let meta = self.bot_brief_slice(query.clone(), -1, Some(seq)).await?;
+        let page = self.bot_brief_slice(query, seq-1, Some(seq)).await?;
+        if page.view_key != meta.view_key || !page.events.iter().any(|e| e.seq==seq && e.event_id==id) {
+            return Err(unavailable());
+        }
+        Ok(seq)
+    }
+
     async fn bot_brief_sources(&self, query: ReadBotBrief, after: i64) -> Result<MinutesSourcePage, ApplicationError> {
+        self.bot_brief_slice(query,after,None).await
+    }
+
+    async fn bot_brief_slice(&self, query: ReadBotBrief, after: i64, through: Option<i64>) -> Result<MinutesSourcePage, ApplicationError> {
         use sha2::{Digest, Sha256};
         if !self.principal_can_act_as(&query.caller, &query.bot_id).await? {
             return Err(ApplicationError::forbidden("Cannot read another Bot's brief"));
@@ -12,14 +56,14 @@ impl SessionMessageService for SessionServiceImpl {
         if !session.participants.iter().any(|p| p.bot_uuid == query.bot_id && p.is_bot()) {
             return Err(ApplicationError::forbidden("Target Bot is not a Session participant"));
         }
-        let mut page = self.history.minutes_sources(SessionHistoryCommand {
+        let mut page = self.history.minutes_slice(SessionHistoryCommand {
             caller: CallerContext::Bot(bcs_service_api::BotActor { bot_uuid: query.bot_id.clone() }),
             group_id: session.group_id, session_id: query.session_id,
             session_participants: session.participants, view_bot_id: Some(query.bot_id.clone()),
             limit: 20, before: None,
-        }, after).await.map_err(map_group_use_case_error)?;
+        }, after, through).await.map_err(map_group_use_case_error)?;
         page.view_key = format!("{:x}", Sha256::digest(serde_json::json!([
-            self.env, query.caller.tenant(), query.bot_id, page.view_key, "bot-handover-v1"
+            self.env, query.caller.tenant(), query.caller.actor_id(), query.bot_id, page.view_key, MINUTES_ALGORITHM, MINUTES_PROMPTS, "native-handover-v1"
         ]).to_string().as_bytes()));
         Ok(page)
     }
@@ -40,7 +84,7 @@ impl SessionMessageService for SessionServiceImpl {
             limit: 20, before: None,
         }, after).await.map_err(map_group_use_case_error)?;
         page.view_key = format!("{:x}", Sha256::digest(serde_json::json!([
-            self.env, user.id, actor, page.view_key, "tail-blocks-v1-n12-collaboration-v3"
+            self.env, query.caller.tenant, user.id, actor, page.view_key, MINUTES_ALGORITHM, MINUTES_PROMPTS, "native-tail-v4"
         ]).to_string().as_bytes()));
         Ok(page)
     }

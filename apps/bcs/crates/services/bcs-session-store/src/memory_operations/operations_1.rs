@@ -309,6 +309,7 @@ impl MemorySessionRepo {
         validate_session_event_scope(&candidate, &command.event)?;
         event_store
             .commit_business_mutation(&command.event, || {
+                state.minutes.add(&candidate);
                 state
                     .sessions
                     .insert(command.session_id.clone(), candidate.clone());
@@ -363,6 +364,7 @@ impl MemorySessionRepo {
                 state
                     .sessions
                     .insert(command.session_id.clone(), candidate.clone());
+                state.minutes.leave(&command.session_id, &command.bot_uuid);
                 state.collected.retain(|key, _| {
                     !(key.0 == command.session_id && key.1 == command.bot_uuid)
                 });

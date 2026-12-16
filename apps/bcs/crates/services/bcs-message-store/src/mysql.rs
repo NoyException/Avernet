@@ -337,14 +337,26 @@ mod visibility;
 pub(crate) use visibility::serialize_visibility;
 use visibility::row_to_message;
 
+use crate::minutes_versions::version_query;
+
 #[async_trait]
 impl MessageRepoPort for MySqlMessageStore {
+    async fn minutes_epoch(&self, session: &str, through: i64, window_anchor: Option<i64>) -> Result<String, MessageRepoError> {
+        let statement = version_query(&self.env, session, through, window_anchor);
+        let rows = self.db.query(statement).await
+            .map_err(|e| MessageRepoError::StorageError(e.to_string()))?;
+        let row = rows.first().ok_or_else(|| MessageRepoError::StorageError("Missing minutes version".into()))?;
+        let get = |name| db_get_column::<i64>(row, name)
+            .map_err(|e| MessageRepoError::StorageError(e.to_string()));
+        Ok(format!("v3:{}:{}", get("edits")?, get("visibility")?))
+    }
+
     async fn scan_minutes_sources(&self, session: &str, after: i64, through: i64, limit: u32)
         -> Result<Vec<PersistedMessage>, MessageRepoError> {
         if !(1..=100).contains(&limit) || after < 0 || through < after {
             return Err(MessageRepoError::InvalidSequence("invalid minutes range".into()));
         }
-        let sql = format!("SELECT {SELECT_COLS} FROM bcs_messages WHERE env = ? AND session_id = ? AND session_seq > ? AND session_seq <= ? ORDER BY session_seq ASC LIMIT ?");
+        let sql = format!("SELECT {SELECT_COLS} FROM bcs_messages WHERE env = ? AND session_id = ? AND session_seq > ? AND session_seq <= ? AND {} ORDER BY session_seq ASC LIMIT ?", super::cancelled_history::VISIBLE_SQL);
         let rows = self.db.query(DbStatement::with_params(sql, vec![
             self.env.as_str().into(), session.into(), after.into(), through.into(), (limit as i64).into(),
         ])).await.map_err(|e| MessageRepoError::StorageError(e.to_string()))?;

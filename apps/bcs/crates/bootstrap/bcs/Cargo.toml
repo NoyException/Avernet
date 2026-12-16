@@ -221,7 +221,8 @@ bcs-event-store = { workspace = true }
 bcs-eventing = { workspace = true }
 bcs-coordination-store = { workspace = true }
 bcs-webhook-client = { workspace = true }
-bcs-minutes-client = { workspace = true }
+bcs-minutes.workspace = true
+bcs-minutes-store.workspace = true
 bcs-collaboration-template = { workspace = true }
 bcs-collaboration-runtime = { workspace = true }
 bcs-collaboration-store = { workspace = true }

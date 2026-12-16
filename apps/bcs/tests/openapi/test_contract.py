@@ -61,6 +61,13 @@ EXPECTED_OPERATIONS = GROUP_CONTEXT_OPERATIONS | {
     ("delete", "/openapi/v1/collaboration/sessions/{session_id}"),
     ("post", "/openapi/v1/collaboration/sessions/{session_id}/collect"),
     ("delete", "/openapi/v1/collaboration/sessions/{session_id}/collect"),
+    ("get", "/openapi/v1/collaboration/sessions/{session_id}/minutes"),
+    ("post", "/openapi/v1/collaboration/sessions/{session_id}/minutes"),
+    ("get", "/openapi/v1/collaboration/sessions/{session_id}/minutes/sources"),
+    ("get", "/openapi/v1/collaboration/sessions/{session_id}/minutes/join-brief"),
+    ("post", "/openapi/v1/collaboration/sessions/{session_id}/minutes/join-brief"),
+    ("get", "/openapi/v1/collaboration/sessions/{session_id}/bot-brief"),
+    ("post", "/openapi/v1/collaboration/sessions/{session_id}/bot-brief"),
     ("get", "/openapi/v1/collaboration/sessions/{session_id}/messages"),
     ("get", "/openapi/v1/collaboration/messages/{message_id}/deliveries"),
     ("post", "/openapi/v1/collaboration/sessions/{session_id}/message-deliveries/query"),
@@ -140,6 +147,8 @@ def test_all_operations_share_the_collaboration_ownership_prefix() -> None:
 def test_operations_use_the_approved_gateway_security_boundary() -> None:
     contract = load_contract(CONTRACT_ROOT)
     human_or_owned_bot = {
+        ("get", "/openapi/v1/collaboration/sessions/{session_id}/bot-brief"),
+        ("post", "/openapi/v1/collaboration/sessions/{session_id}/bot-brief"),
         ("post", "/openapi/v1/collaboration/groups"),
         ("get", "/openapi/v1/collaboration/groups/{group_id}"),
         ("patch", "/openapi/v1/collaboration/groups/{group_id}"),
@@ -251,3 +260,39 @@ def test_friend_connections_filter_and_pagination_contract() -> None:
     envelope = operation["responses"]["200"]["content"]["application/json"]["schema"]
     page = envelope["properties"]["data"]
     assert set(page["required"]) == {"items", "total", "page", "page_size"}
+
+def test_minutes_paths_preserve_scope_and_match_gateway_catalogs() -> None:
+    import json
+
+    schemas = BCS_ROOT.parent / "gateway" / "configs" / "schemas"
+    for entry, snapshot, prefix, resources in [
+        ("openapi.yaml", "bcn.openapi.json", "/openapi", {
+            "minutes": {"get", "post"},
+            "minutes/sources": {"get"},
+            "minutes/join-brief": {"get", "post"},
+            "bot-brief": {"get", "post"},
+        }),
+        ("internal.yaml", "bcn.internal.openapi.json", "/api", {"bot-brief": {"get", "post"}}),
+    ]:
+        paths = load_contract(CONTRACT_ROOT, entrypoint=entry)["paths"]
+        catalog = json.loads((schemas / snapshot).read_text())["paths"]
+        for suffix, verbs in resources.items():
+            path = prefix + "/v1/collaboration/sessions/{session_id}/" + suffix
+            assert set(paths[path]) == verbs
+            assert catalog[path] == paths[path]
+            for operation in paths[path].values():
+                response = operation["responses"]["200"]
+                assert response["headers"]["Cache-Control"]["schema"]["const"] == "no-store"
+                if prefix == "/api":
+                    assert operation["security"] == [{"AgentIdentityBearer": []}]
+                    assert not any(p["name"] == "bot_id" for p in operation["parameters"])
+                elif suffix == "minutes/sources":
+                    assert {p["name"] for p in operation["parameters"] if p.get("required")} == {
+                        "session_id", "document_id", "revision", "block",
+                    }
+                    assert "409" in operation["responses"]
+                elif suffix == "minutes/join-brief" and "requestBody" in operation:
+                    body = operation["requestBody"]["content"]["application/json"]["schema"]
+                    assert body["additionalProperties"] is False
+                    assert body["required"] == ["enabled"]
+                    assert body["properties"]["enabled"] == {"type": "boolean", "default": False}

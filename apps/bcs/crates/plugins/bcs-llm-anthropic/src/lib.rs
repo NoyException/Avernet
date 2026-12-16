@@ -20,9 +20,24 @@ const ANTHROPIC_VERSION_HEADER: HeaderName = HeaderName::from_static("anthropic-
 pub struct AnthropicLlmClient {
     config: LlmConfig,
     client: reqwest::Client,
+    private_diagnostics: bool,
 }
 
 impl AnthropicLlmClient {
+    /// Suppress provider-controlled content in logs and returned errors.
+    pub fn with_private_diagnostics(mut self) -> Self {
+        self.private_diagnostics = true;
+        self
+    }
+
+    fn response_error(&self, error: serde_json::Error) -> String {
+        if self.private_diagnostics {
+            format!("invalid response ({:?})", error.classify())
+        } else {
+            error.to_string()
+        }
+    }
+
     pub fn new(config: LlmConfig) -> Result<Self, LlmError> {
         if config.base_url.trim().is_empty() {
             return Err(LlmError::Config(
@@ -48,7 +63,7 @@ impl AnthropicLlmClient {
             .timeout(std::time::Duration::from_millis(config.timeout_ms))
             .build()
             .map_err(|error| LlmError::Config(error.to_string()))?;
-        Ok(Self { config, client })
+        Ok(Self { config, client, private_diagnostics: false })
     }
 
     pub fn build_http_request(
@@ -114,10 +129,19 @@ impl LlmChatCompletionPort for AnthropicLlmClient {
         let structured_output_requested = request.response_format.is_some();
         let structured_output = structured_output_mode_name(self.config.structured_output);
         let http_request = self.build_http_request(request)?;
-        let url = http_request.url().to_string();
+        let url = if self.private_diagnostics {
+            "<private>".to_owned()
+        } else {
+            http_request.url().to_string()
+        };
         let started_at = Instant::now();
         let response = self.client.execute(http_request).await.map_err(|error| {
             let elapsed_ms = elapsed_ms(started_at);
+            if self.private_diagnostics {
+                warn!(provider = "anthropic", elapsed_ms, timeout = error.is_timeout(),
+                    connect = error.is_connect(), "private LLM request failed");
+                return LlmError::Request(format!("private LLM request failed after {elapsed_ms}ms"));
+            }
             warn!(
                 provider = "anthropic",
                 model = %model,
@@ -139,11 +163,17 @@ impl LlmChatCompletionPort for AnthropicLlmClient {
         let request_id = response
             .headers()
             .get("request-id")
+            .filter(|_| !self.private_diagnostics)
             .and_then(|value| value.to_str().ok())
             .unwrap_or("none")
             .to_string();
         let body = response.text().await.map_err(|error| {
             let elapsed_ms = elapsed_ms(started_at);
+            if self.private_diagnostics {
+                warn!(provider = "anthropic", elapsed_ms, timeout = error.is_timeout(),
+                    connect = error.is_connect(), "private LLM response body failed");
+                return LlmError::Response(format!("private LLM response body failed after {elapsed_ms}ms"));
+            }
             warn!(
                 provider = "anthropic",
                 model = %model,
@@ -159,7 +189,11 @@ impl LlmChatCompletionPort for AnthropicLlmClient {
             ))
         })?;
         let elapsed_ms = elapsed_ms(started_at);
-        let body_excerpt = response_excerpt(&body);
+        let body_excerpt = if self.private_diagnostics {
+            format!("<redacted, {} bytes>", body.len())
+        } else {
+            response_excerpt(&body)
+        };
         if !status.is_success() {
             warn!(
                 provider = "anthropic",
@@ -168,7 +202,7 @@ impl LlmChatCompletionPort for AnthropicLlmClient {
                 status = %status,
                 request_id = %request_id,
                 elapsed_ms,
-                response_body_excerpt = %body_excerpt,
+                response_bytes = body.len(),
                 "anthropic: message request returned non-success status"
             );
             return Err(LlmError::Request(format!(
@@ -177,6 +211,8 @@ impl LlmChatCompletionPort for AnthropicLlmClient {
         }
 
         let raw: Value = serde_json::from_str(&body).map_err(|error| {
+            let category = error.classify();
+            let error = self.response_error(error);
             warn!(
                 provider = "anthropic",
                 model = %model,
@@ -184,8 +220,8 @@ impl LlmChatCompletionPort for AnthropicLlmClient {
                 status = %status,
                 request_id = %request_id,
                 elapsed_ms,
-                response_body_excerpt = %body_excerpt,
-                error = %error,
+                response_bytes = body.len(),
+                error_category = ?category,
                 "anthropic: message response is not valid JSON"
             );
             LlmError::Response(format!(
@@ -194,6 +230,8 @@ impl LlmChatCompletionPort for AnthropicLlmClient {
         })?;
         let parsed: AnthropicMessageResponse =
             serde_json::from_value(raw.clone()).map_err(|error| {
+                let category = error.classify();
+                let error = self.response_error(error);
                 warn!(
                     provider = "anthropic",
                     model = %model,
@@ -201,8 +239,8 @@ impl LlmChatCompletionPort for AnthropicLlmClient {
                     status = %status,
                     request_id = %request_id,
                     elapsed_ms,
-                    response_body_excerpt = %body_excerpt,
-                    error = %error,
+                    response_bytes = body.len(),
+                    error_category = ?category,
                     "anthropic: message response schema mismatch"
                 );
                 LlmError::Response(format!(

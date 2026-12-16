@@ -221,6 +221,8 @@ struct FallbackHistory {
 struct CountingMessageRepo {
     inner: Arc<MemoryMessageRepo>,
     query_calls: Mutex<usize>,
+    window_calls: Mutex<Vec<(i64, u64)>>,
+    epoch: Mutex<u64>,
 }
 
 impl CountingMessageRepo {
@@ -228,6 +230,8 @@ impl CountingMessageRepo {
         Self {
             inner,
             query_calls: Mutex::new(0),
+            window_calls: Default::default(),
+            epoch: Default::default(),
         }
     }
 
@@ -238,6 +242,21 @@ impl CountingMessageRepo {
 
 #[async_trait]
 impl MessageRepoPort for CountingMessageRepo {
+    async fn minutes_epoch(&self, _: &str, _: i64, _: Option<i64>) -> Result<String, MessageRepoError> {
+        Ok(self.epoch.lock().await.to_string())
+    }
+
+    async fn scan_minutes_sources(&self, session: &str, after: i64, through: i64, limit: u32)
+        -> Result<Vec<PersistedMessage>, MessageRepoError> {
+        self.inner.scan_minutes_sources(session, after, through, limit).await
+    }
+
+    async fn resolve_history_window_start(&self, session: &str, anchor: i64, limit: u64)
+        -> Result<i64, MessageRepoError> {
+        self.window_calls.lock().await.push((anchor, limit));
+        self.inner.resolve_history_window_start(session, anchor, limit).await
+    }
+
     async fn append_message(
         &self,
         msg: NewMessage,
@@ -260,8 +279,6 @@ impl MessageRepoPort for CountingMessageRepo {
     ) -> Result<Option<PersistedMessage>, MessageRepoError> {
         self.inner.get_message_by_id(session_id, message_id).await
     }
-
-    async fn resolve_history_window_start(&self, session: &str, anchor: i64, limit: u64) -> Result<i64, MessageRepoError> { self.inner.resolve_history_window_start(session, anchor, limit).await }
 
     async fn get_current_seq(&self, session_id: &str) -> Result<i64, MessageRepoError> {
         self.inner.get_current_seq(session_id).await

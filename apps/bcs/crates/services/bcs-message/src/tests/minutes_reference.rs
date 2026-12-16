@@ -73,16 +73,16 @@ async fn minutes_reference_sm_realistic_stream() {
     sessions.add_participant(&session,Participant::human("human_full",ParticipantRole::Observer)).await.unwrap();
     sessions.add_participant(&session,Participant::bot("mgr",ParticipantRole::Manager)).await.unwrap();
     for (sender,audience,kind,text) in [
-        ("mgr",A::Public,"chat","东站机房升级采用双机方案，4台设备预算总计36000元，周六22点切换，回退窗口30分钟。"),
+        ("mgr",A::Public,OUT,"东站机房升级采用双机方案，4台设备预算总计36000元，周六22点切换，回退窗口30分钟。"),
         ("human_1",A::directed(["human_1"]).unwrap(),REPLY,"同意该方案及切换时间，回退窗口也照此执行；采购仍须财务审批。"),
         ("worker-a",A::FullOnly,OUT,"演练发现回退实际需45分钟，原30分钟窗口不足；尚未做生产切换。"),
         ("human_2",A::directed(["human_2"]).unwrap(),REPLY,"内部报价9137元及口令银杏，仅用于本人的评审。"),
-        ("mgr",A::Public,"chat","修订：东站4台设备仍按36000元总预算，切换改到周日23点，回退窗口改为60分钟。旧时间和旧回退窗口不再适用。"),
+        ("mgr",A::Public,OUT,"修订：东站4台设备仍按36000元总预算，切换改到周日23点，回退窗口改为60分钟。旧时间和旧回退窗口不再适用。"),
         ("human_1",A::directed(["human_1"]).unwrap(),REPLY,"同意刚才的修订，执行人仍由小陈担当；未批准额外费用。"),
-        ("mgr",A::Public,"chat","另一事项：西站只更换2条光纤，预算800元，周二白天完成，不进行服务器切换。"),
+        ("mgr",A::Public,OUT,"另一事项：西站只更换2条光纤，预算800元，周二白天完成，不进行服务器切换。"),
         ("human_1",A::directed(["human_1"]).unwrap(),REPLY,"西站的这项也同意，由小许负责；不要把东站的切换时间用于这里。"),
         ("worker-a",A::FullOnly,OUT,"东站演练通过不代表生产验收，生产切换仍未执行。"),
-        ("mgr",A::Public,"chat","东站财务尚未签字，付款不能发起。西站已确认库存，但尚未施工。"),
+        ("mgr",A::Public,OUT,"东站财务尚未签字，付款不能发起。西站已确认库存，但尚未施工。"),
     ] {business_row(&repo,&session,sender,None,D::StateMachine,audience,kind,None,text).await;}
     for (name,actor) in [("sm-full","human_full"),("sm-participant","human_1"),("sm-bot","mgr")] {
         export(&service,&session,name,actor).await;

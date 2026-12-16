@@ -188,6 +188,14 @@ pub(crate) fn apply_changes(
     rows: &mut [PersistedMessageDelivery],
     changes: &[DeliveryCompareAndSet],
 ) -> Result<(), MessageDeliveryRepoError> {
+    apply_changes_with(rows, changes, |_, _| {})
+}
+
+pub(crate) fn apply_changes_with(
+    rows: &mut [PersistedMessageDelivery],
+    changes: &[DeliveryCompareAndSet],
+    mut changed: impl FnMut(&PersistedMessageDelivery, &PersistedMessageDelivery),
+) -> Result<(), MessageDeliveryRepoError> {
     let mut seen = BTreeSet::new();
     for change in changes {
         let next = &change.delivery;
@@ -215,6 +223,7 @@ pub(crate) fn apply_changes(
                 "immutable identity or version changed".into(),
             ));
         }
+        changed(old, next);
         *old = next.clone();
     }
     Ok(())

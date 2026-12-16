@@ -62,8 +62,13 @@ export function useBotBriefDebug(sessionId: string, botId: string) {
         if (ticket !== epoch.current) return;
         const data = response.data;
         if (!data || data.bot_id !== botId || data.cutoff_seq !== cutoff) throw new Error('摘要绑定不匹配');
-        if (data.status.startsWith('failed')) throw new Error('摘要生成失败，本截点任务已暂停，请检查Worker日志');
-        if (!['pending', 'ready'].includes(data.status)) throw new Error('摘要任务尚未正确启动');
+        if (data.status === 'blocked') {
+          setResult({ binding, messageId: selected, data });
+          setError('已达到生成容量上限。容量恢复后可重试该时点。');
+          return;
+        }
+        if (data.status.startsWith('failed')) throw new Error('摘要生成失败，本截点任务已暂停');
+        if (!['pending', 'retrying', 'ready'].includes(data.status)) throw new Error('摘要任务尚未正确启动');
         setResult({ binding, messageId: selected, data });
         if (data.status === 'ready') return;
         if (attempt === 120) throw new Error('摘要仍在生成，已停止自动轮询；可稍后重新查看');

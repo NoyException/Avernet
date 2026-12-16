@@ -102,11 +102,15 @@ pub async fn managed_delivery_preparation_service_contract_tests<
     service: &T,
     row: &PersistedMessageDelivery,
 ) -> bcs_service_api::ServiceResult<()> {
-    let prepared = service.prepare(row).await?;
-    assert_eq!(prepared.command.target_bot_id(), row.target_bot_id);
-    assert_eq!(Some(&prepared.command.run_id), row.run_id.as_ref());
-    assert!(prepared.command.provider_bypass_headers.is_empty());
-    assert!(prepared.transport_context_json.is_object());
+    for prepared in [
+        service.prepare(row).await?,
+        service.prepare_with_budget(row, std::time::Duration::from_secs(1)).await?,
+    ] {
+        assert_eq!(prepared.command.target_bot_id(), row.target_bot_id);
+        assert_eq!(Some(&prepared.command.run_id), row.run_id.as_ref());
+        assert!(prepared.command.provider_bypass_headers.is_empty());
+        assert!(prepared.transport_context_json.is_object());
+    }
     Ok(())
 }
 

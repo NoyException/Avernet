@@ -1196,43 +1196,29 @@ instead of upsert. Custom downstream Core/repo implementations must implement
 or delegate this method before using legacy creation. Trusted internal upserts
 and DM pair reuse retain their separate behavior. See the [label contract](../../../docs/catalog-labels.md).
 
-## Online Chat minutes contracts
+## Native minutes and private handovers
 
-application::v1::minutes declares SessionMinutesService, MinutesWorkerPort, source
-pages and two-region snapshots. The authorized SessionMessageService projection
-selects the view; GroupMessageHistoryService handles canonical visibility policy;
-MessageRepoPort supplies an internal bounded ASC source scan. after=-1 on the
-application source projection requests policy metadata without message bodies.
-No transport/framework or concrete Worker dependency crosses these contracts.
+application::v1 exposes Human observation and version-bound source lookup,
+Bot-authorized manual previews and manager-only Session policy. Data in
+types::minutes includes attributed citations, activity identity and the
+matter-handover-v1 envelope. An event ID or document key alone grants no access.
+The internal source projection and checkpoints are separate from HTTP DTOs.
 
-
-Online minutes source semantics now cover canonical Chat/MW and persisted
-StateMachine, including one-shot messages inside Chat/MW. No DTO/wire shape,
-Plugin API, database schema or routing change. Session authorization and the
-worker contract are unchanged; source-policy v2 creates fresh derived view keys
-so prior Chat-only checkpoints cannot silently skip newly supported sources.
-Consumer tests: bcs-message minutes; application tests: bcs-app-session
-online_minutes. Detailed accepted source policy and costs are in
-`docs/specs/2026-10-20-bcs-minutes-integration/collaboration-support.md`.
-
-## Bot brief matters
-
-BotBrief requires matter-handover-v1 and subject/summary/remaining matters. Each
-summary/action retains BriefItem refs and the S-to-source-event map. Unknown
-protocols and four-column payloads are rejected. Wire tests: bot_brief_wire.rs.
-No repository, authorization policy or model call is added to service-api.
-
-## Trusted Reference source compatibility (v3)
-
-MinutesSource carries additive reference_readers (missing/empty -> no cross-lane
-permission information). BCS owns its derivation; consumers must not parse lane
-as an audience. The new source-policy key isolates older projections. Tests:
-minutes_reference_wire.rs plus bcs-message minutes_reference and Worker reference
-contracts. Existing serialized source pages and old Workers remain compatible;
-no Plugin API or BCS persistence schema change is introduced.
-
-BotBriefService.prepare_after is an additive historical-cutoff preview method with
-an unsupported default for older implementations. A visible durable business
-message ID selects an inclusive cutoff under current target authorization; it is
-not a historical join/visibility simulation. Existing prepare and BotSelf remain
-unchanged. Covered by application historical-marker and HTTP dispatch tests.
+core::minutes defines bounded steps for observation, extraction, writing,
+handover and join authorization. The repository ports in port::repo::minutes
+own leases, ordered deltas and membership occurrences. check_observation
+honors renewal while a model call is in flight. Paused releases only the
+claimed generation without changing the checkpoint. For ViewChanged,
+move_observation retires a valid human claim and renews the authorized
+destination in one transaction using the latest stored deadline. No sources,
+evidence or rendered blocks move across views. The queue can retrieve
+a pending private context and consume it through port::minutes.
+ManagedDeliveryPreparationService::prepare_with_budget receives the overall
+preparation timeout. The default delegates to prepare. Group delivery bounds
+the optional read independently. Cancelling pending_context leaves the grant
+unspent and does not waive any mandatory access or outbound checks.
+JOIN_HANDOVER_MS bounds each automatic grant from its admission time,
+excluding the deadline itself. The join repository checks this window
+under the write lock before changing ready to sending.
+Existing LLM and database Plugin APIs are unchanged. Implementations run the
+shared harnesses under bcs-test-support/src/contract/minutes.rs.

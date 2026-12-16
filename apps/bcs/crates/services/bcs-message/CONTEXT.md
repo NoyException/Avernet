@@ -19,21 +19,28 @@ advance the scan boundary, not Evidence counts. Model I/O belongs outside this c
 
 Tests: cargo test -p bcs-message (apps/bcs workspace).
 
-## Reference readers (source policy v3)
+## Reference readers and scope changes
 
-MinutesSource adds optional reference_readers, computed for MW/SM with the same
-owner, WorkerTaskDisplay and Human scope rules as each existing participant's
-source projection. This is membership-policy-bound metadata, not a new history
-grant. Current-view authorization still happens first. Worker requires all Focus
-readers to be covered by a Reference. Larger-than-64 participant views and all
-ordinary Chat views emit no reader metadata, retaining same-lane behavior.
-Membership/policy changes invalidate view keys; source v3 and the visible-limit
-value are part of that key. DirectA2A/tools/run_reply stay excluded.
+read_authorization_snapshot checks Session identity, current membership, role,
+scope and join coordinates. If the roster differs between the two reads,
+repeat the full lookup and authorization once. A missing member is denied.
+Repeated inconsistency yields a retryable conflict without returning a page.
+minutes_epoch invalidates derived views after a
+source change. Authorization metadata omits canonical bodies. Source pages use
+the existing Chat history window including supplemental events and stop at the
+specified cutoff. The shared owner and Human history predicate runs before
+business selection. A directed confirmation prompt is visible only in its
+authorized participant view.
 
-Costs per page: existing session/group/head/20-row reads unchanged. MW/SM add no
-DB query, only <=20*64 in-memory checks. Chat does not resolve other participants'
-join windows: the existing SQL history_window helper can paginate 512 rows per
-query with up to 16384 supplemental rows, so a per-participant call would amplify
-DB load (default limit100 can reach33 queries per anchor). Broad Chat Reference
-is deferred until there is a real batch window port. Metadata-only/empty pages
-add no per-reader reads. No cache, SQL migration or message-path model IO added.
+For classified histories up to 64 participants, each page computes Reference
+reader sets in memory, at most 20 × 64 checks. Larger rosters and ordinary Chat
+use same-lane history only. A new unrelated Chat participant does not reset an
+existing window. Metadata checks perform no history-window pagination. A Chat
+page resolves the selected Actor's window once, in 512-position batches bounded
+by the history limit and the existing cap of 16,384 supplemental positions.
+
+The per-service Chat cache holds up to 256 window starts keyed by session,
+actor, participant, visibility version, anchor, limit and source version.
+Membership and each row's audience are still checked on every page. Activity
+labels are separate from the stored verbatim history text. Names come only
+from matching authorized Session participants. Speaker IDs remain stable.

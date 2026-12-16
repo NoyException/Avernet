@@ -82,3 +82,25 @@ test('choosing another message cancels pending polling and clears result', async
   await act(async()=>{result.current.select('m8');await task!;jest.advanceTimersByTime(10000);});
   expect(result.current.data).toBeUndefined();expect(read).not.toHaveBeenCalled();unmount();
 });
+
+test('retries poll the fixed snapshot and blocked resumes only on explicit prepare', async () => {
+  prepare.mockResolvedValueOnce(response('retrying')).mockResolvedValueOnce(response());
+  read.mockResolvedValueOnce(response('blocked'));
+  const { result, unmount } = renderHook(() => useBotBriefDebug('s', 'bot-a'));
+  await waitFor(() => expect(result.current.messages).toHaveLength(1));
+  act(() => result.current.select('m7'));
+  jest.useFakeTimers();
+  let pending: Promise<void>;
+  await act(async () => { pending = result.current.generate(); await Promise.resolve(); });
+  expect(result.current.data?.status).toBe('retrying');
+  await act(async () => { jest.advanceTimersByTime(3000); await pending; });
+  expect(result.current.error).toContain('容量');
+  expect(result.current.data?.status).toBe('blocked');
+  expect(result.current.generating).toBe(false);
+  expect(prepare).toHaveBeenCalledTimes(1);
+  await act(async () => { await result.current.generate(); });
+  expect(prepare).toHaveBeenLastCalledWith('s', 'bot-a', 'm7', expect.any(AbortSignal));
+  expect(result.current.data?.status).toBe('ready');
+  unmount();
+  jest.useRealTimers();
+});

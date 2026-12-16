@@ -92,9 +92,34 @@ def test_checked_in_bcn_artifacts_split_public_and_internal_operations() -> None
 
     assert public_document["openapi"] == "3.1.0"
     assert internal_document["openapi"] == "3.1.0"
-    assert public_operations == 75
-    assert internal_operations == 25
-    assert public_operations + internal_operations == 100
+    assert public_operations == 82
+    assert internal_operations == 27
+    assert public_operations + internal_operations == 109
+    session = "/openapi/v1/collaboration/sessions/{session_id}"
+    for suffix, allowed in [
+        ("minutes", {"get", "post"}),
+        ("minutes/sources", {"get"}),
+        ("minutes/join-brief", {"get", "post"}),
+    ]:
+        resource = public_document["paths"][f"{session}/{suffix}"]
+        assert set(resource) == allowed
+        for operation in resource.values():
+            assert operation["x-avernet-security"] == {
+                "app": "required",
+                "user": "required",
+            }
+    preview = public_document["paths"][f"{session}/bot-brief"]
+    native = internal_document["paths"][
+        "/api/v1/collaboration/sessions/{session_id}/bot-brief"
+    ]
+    assert set(preview) == set(native) == {"get", "post"}
+    for method in preview:
+        assert preview[method]["x-avernet-security"] == {
+            "app": "required",
+            "user": "optional",
+            "bot": "optional",
+        }
+        assert native[method]["x-avernet-security"] == {}
     agent_self_path = "/api/v1/collaboration/agents/me"
     assert set(internal_document["paths"][agent_self_path]) == {"get"}
     assert agent_self_path.replace("/api/", "/openapi/") not in public_document["paths"]

@@ -104,47 +104,40 @@ must not reimplement session/file authorization or token policy.
 - `cargo test --package bcs-app-session --manifest-path src/bcs/Cargo.toml`
 - `cargo check --package bcs-app-session --all-targets --manifest-path src/bcs/Cargo.toml`
 
-## Optional online minutes
+## Native minutes and private handovers
 
-SessionMinutesServiceImpl consumes the authorized SessionMessageService source
-projection and MinutesWorkerPort. It manages at most 16 process-local, renewable
-30-minute observation leases. Reads reauthorize before/after obtaining stored
-Markdown; periodic ingest rechecks policy before supplying sources. No LLM I/O,
-HTTP types or concrete Worker clients here. Tokio timers run outside locks.
-BCS restart requires explicit lease renewal; Worker checkpoints survive separately.
-Transient source/Worker failures retry at15/30/60s for the remaining lease rather
-than ending observation after five failures. Authorization/policy/NotFound failures
-still terminate the lease. Logs contain only a safe view tag/count, not error bodies.
-No new per-tick reads: one metadata authorization projection plus one <=20-row page
-projection, with existing per-projection metadata/join-window reads unchanged.
-Tests include online_minutes.rs (paused-time outage/revocation recovery) and the
-existing Session authorization contracts.
-Human minutes derived keys bind tail-blocks-v1-n12-collaboration-v3, isolating the
-source-mapped bounded-context writer from earlier results. No new history reads,
-BCS schema/config or permissions change. Deploy with Worker schema4 and a fresh
-Worker database; retain the previous Worker database/config for rollback. Bot
-brief keys and matter-handover-v1 are unchanged. bot_brief_authorization.rs also
-asserts the exact human view binding and stable rereads.
+SessionMinutesServiceImpl reads and renews an authorized Human observation.
+SessionServiceImpl resolves the caller, view Actor and Session settings.
+Only an authenticated Human with Session management authority can change the
+default-off join setting. BotBriefServiceImpl schedules a private manual
+preview for a Bot or its authorized Human. A visible message marker fixes the
+inclusive cutoff. The native Bot route rechecks credentials after processing.
+None of these endpoints dispatch a message.
 
-## Explicit Bot historical brief
+MinutesDispatcher consumes the service ports for history, checkpoints and
+join intents. It owns asynchronous model calls, renewable observation,
+authorization checks before use and publication, and a single-use grant for
+private queued Bot context. Automatic keys include the join occurrence.
+Only identity and scope identifiers cross the scheduling boundary.
+Tests live in online_minutes, bot_brief, bot_brief_authorization and
+session_owner_mode under tests/.
 
-BotBriefServiceImpl fixes B and buffers at most 100 pages / 2000 scanned rows /
-512 KiB of target-authorized source text. It revalidates policy per page and
-before Worker ingestion and checks before/after reads. SelfBotBriefServiceImpl
-uses existing BotSelf credential verification, checks registration and rechecks
-the token after the operation. No fabricated Gateway principal, LLM I/O,
-join barrier, automatic delivery or long-lived observer lease. Snapshot identity
-binds environment, target Bot, policy, algorithm and B. Tests: bot_brief.rs and
-bot_brief_authorization.rs.
-
-Selected Bot snapshots now bind BOT_BRIEF_PROTOCOL (matter-handover-v1) into
-the derived key and reject mismatching Worker results. Not-started responses
-report the selected protocol without reading a legacy result. No source-policy,
-visibility, pagination or observation-lease change.
-
-Historical debug preview adds BotBriefService.prepare_after(query,message_id).
-The marker must occur in target-authorized business source pages; no membership
-mutation or new grant. Reuses the <=100-page /2000-position /512KiB buffer, clamps
-all pages to the inclusive cutoff, and rechecks policy before Worker ingestion.
-Unknown/hidden markers never start Worker. At most the same100 source scans and
-per-page metadata checks as normal prepare; no per-message ID DB lookups added.
+An automatic handover rechecks its membership snapshot and reads only the
+join cutoff, including metadata checks. Recheck the same join after reading
+the initial view. Unstable snapshots are retryable conflicts. Confirmed
+revocation terminates the job. Check the 30-minute automatic grant after
+asynchronous validation, after loading the brief and after the final store
+transition. A late acknowledgement leaves the grant spent and suppresses
+the handover. Human writer views use native-tail-v4 to isolate the corrected
+evidence ordering from previously derived documents. A manual preview POST can resume a blocked
+checkpoint or rebuild an expired one after authorization. GET stays read-only.
+Poll retrying with the same cutoff. Human model attempts check the current
+observation deadline after source authorization and before each send. Expiry
+pauses at the last checkpoint and releases the claim, including on late replies.
+When an authorized human read of the same Session returns a different view
+key, dispatch reports ViewChanged. The repository retires the claim and
+transfers the current deadline atomically. A denied read or a different
+Session cannot trigger a transfer. Bot jobs keep their original cutoff.
+The native_minutes_acceptance test uses the dispatcher request builder and
+the native engine. The [review response](../../../../../../docs/specs/2026-12-15-bcs-native-minutes/review-response.md)
+describes synthetic replay and manual scoring.

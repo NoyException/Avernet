@@ -29,6 +29,7 @@ pub struct MemoryMessageRepo {
 
 #[derive(Debug, Clone, Default)]
 struct SessionMessages {
+    versions: super::minutes_versions::MemoryVersions,
     seq: i64,
     messages: Vec<PersistedMessage>,
     deliveries: Vec<bcs_domain::message_delivery::PersistedMessageDelivery>,
@@ -146,15 +147,23 @@ impl MemoryMessageRepo {
 
 #[async_trait]
 impl MessageRepoPort for MemoryMessageRepo {
+    async fn minutes_epoch(&self, session: &str, through: i64, _window_anchor: Option<i64>) -> Result<String, MessageRepoError> {
+        let sessions = self.sessions.read().await;
+        let version = sessions.get(session).map_or(0, |s| s.versions.through(through));
+        Ok(format!("v3:0:{version}"))
+    }
+
     async fn scan_minutes_sources(&self, session: &str, after: i64, through: i64, limit: u32)
         -> Result<Vec<PersistedMessage>, MessageRepoError> {
         if !(1..=100).contains(&limit) || after < 0 || through < after {
             return Err(MessageRepoError::InvalidSequence("invalid minutes range".into()));
         }
         let sessions = self.sessions.read().await;
-        Ok(sessions.get(session).map(|s| s.messages.iter()
-            .filter(|m| m.session_seq > after && m.session_seq <= through)
-            .take(limit as usize).cloned().collect()).unwrap_or_default())
+        let Some(entry) = sessions.get(session) else { return Ok(Vec::new()) };
+        let hidden = super::cancelled_history::hidden_ids(&entry.deliveries);
+        Ok(entry.messages.iter()
+            .filter(|m| m.session_seq > after && m.session_seq <= through && !hidden.contains(m.message_id.as_str()))
+            .take(limit as usize).cloned().collect())
     }
 
     async fn resolve_history_window_start(&self, session: &str, anchor: i64, limit: u64) -> Result<i64, MessageRepoError> {
@@ -343,18 +352,11 @@ impl MessageRepoPort for MemoryMessageRepo {
         let mut filtered: Vec<&PersistedMessage> = entry.messages.iter()
             .filter(|m| m.message_type != "run_reply" && !hidden.contains(m.message_id.as_str())).collect();
 
-        if !query.human_view.as_ref().is_some_and(|view| view.scope == bcs_domain::MessageViewScope::Participant) {
-            filtered.retain(|m| m.message_type != bcs_domain::STATE_MACHINE_HUMAN_INPUT_PROMPT_MESSAGE_TYPE);
-        }
+        filtered.retain(|m| query.owner_filter.allows_history(m, query.visible_from_seq, query.human_view.as_ref()));
 
         // Apply cursor (timestamp-based)
         if let Some(cursor) = query.cursor {
             filtered.retain(|m| m.created_at < cursor);
-        }
-
-        // Apply visible_from_seq
-        if let Some(visible_from) = query.visible_from_seq {
-            filtered.retain(|m| m.session_seq >= visible_from || bcs_domain::state_machine_history::is_supplemental_history(m));
         }
 
         // Apply keyword filter
@@ -371,33 +373,6 @@ impl MessageRepoPort for MemoryMessageRepo {
         // Apply message_type filter
         if let Some(ref msg_type) = query.message_type {
             filtered.retain(|m| m.message_type == *msg_type);
-        }
-
-        // Apply owner_bot_id filter
-        match &query.owner_filter {
-            MessageOwnerFilter::Any => {}
-            MessageOwnerFilter::IsNull => {
-                filtered.retain(|m| m.owner_bot_id.is_none());
-            }
-            MessageOwnerFilter::Eq(owner_bot_id) => {
-                filtered.retain(|m| m.owner_bot_id.as_deref() == Some(owner_bot_id.as_str()));
-            }
-            MessageOwnerFilter::WorkerHistory(owner_bot_id) => {
-                filtered.retain(|m| worker_history_visible(m, owner_bot_id));
-            }
-            MessageOwnerFilter::WorkerTaskDisplay(owner_bot_id) => {
-                filtered.retain(|m| worker_task_display_visible(m, owner_bot_id));
-            }
-            MessageOwnerFilter::PublicOrOwner(owner_bot_id) => {
-                filtered.retain(|m| {
-                    m.owner_bot_id.is_none()
-                        || m.owner_bot_id.as_deref() == Some(owner_bot_id.as_str())
-                });
-            }
-        }
-
-        if let Some(human_view) = query.human_view.as_ref() {
-            filtered.retain(|message| human_view.allows(message));
         }
 
         // Apply time_range filter
@@ -467,47 +442,13 @@ impl MessageRepoPort for MemoryMessageRepo {
         let mut filtered: Vec<&PersistedMessage> = entry.messages.iter()
             .filter(|m| m.message_type != "run_reply" && !hidden.contains(m.message_id.as_str())).collect();
 
-        if !human_view.as_ref().is_some_and(|view| view.scope == bcs_domain::MessageViewScope::Participant) {
-            filtered.retain(|m| m.message_type != bcs_domain::STATE_MACHINE_HUMAN_INPUT_PROMPT_MESSAGE_TYPE);
+        filtered.retain(|m| owner_filter.allows_history(m, visible_from_seq, human_view.as_ref()));
+
+        // Exclusive composite cursor preserves messages with a shared timestamp.
+        if let Some(cursor) = before {
+            filtered.retain(|m| (m.created_at, m.session_seq) < cursor);
         }
 
-        if let Some(visible_from) = visible_from_seq {
-            filtered.retain(|m| m.session_seq >= visible_from || bcs_domain::state_machine_history::is_supplemental_history(m));
-        }
-
-        match &owner_filter {
-            MessageOwnerFilter::Any => {}
-            MessageOwnerFilter::IsNull => {
-                filtered.retain(|m| m.owner_bot_id.is_none());
-            }
-            MessageOwnerFilter::Eq(owner) => {
-                filtered.retain(|m| m.owner_bot_id.as_deref() == Some(owner.as_str()));
-            }
-            MessageOwnerFilter::WorkerHistory(owner) => {
-                filtered.retain(|m| worker_history_visible(m, owner));
-            }
-            MessageOwnerFilter::WorkerTaskDisplay(owner) => {
-                filtered.retain(|m| worker_task_display_visible(m, owner));
-            }
-            MessageOwnerFilter::PublicOrOwner(owner) => {
-                filtered.retain(|m| {
-                    m.owner_bot_id.is_none() || m.owner_bot_id.as_deref() == Some(owner.as_str())
-                });
-            }
-        }
-
-        if let Some(human_view) = human_view.as_ref() {
-            filtered.retain(|message| human_view.allows(message));
-        }
-
-        // VYQHI: composite (created_at, session_seq) cursor so messages sharing
-        // a created_at at a page boundary are not permanently skipped on the
-        // next page. The cursor is an exclusive strict-lexicographic bound.
-        if let Some((cursor_ts, cursor_seq)) = before {
-            filtered.retain(|m| (m.created_at, m.session_seq) < (cursor_ts, cursor_seq));
-        }
-
-        // Legacy order: created_at DESC, session_seq DESC.
         filtered.sort_by(|a, b| {
             b.created_at
                 .cmp(&a.created_at)
@@ -568,20 +509,6 @@ fn content_text(value: &serde_json::Value) -> String {
         serde_json::Value::String(s) => s.clone(),
         other => other.to_string(),
     }
-}
-
-fn worker_history_visible(message: &PersistedMessage, worker_id: &str) -> bool {
-    message.owner_bot_id.as_deref() == Some(worker_id)
-        || worker_task_display_visible(message, worker_id)
-}
-
-fn worker_task_display_visible(message: &PersistedMessage, worker_id: &str) -> bool {
-    message.owner_bot_id.is_none()
-        && message.sender_id == worker_id
-        && message.message_type == "chat"
-        && message.client_msg_id.as_deref().is_some_and(|id| id.starts_with("task-display:"))
-        && message.visibility_domain == Some(MessageVisibilityDomain::ManagerWorker)
-        && message.audience == Some(MessageAudience::FullOnly)
 }
 
 fn validate_new_message_visibility(msg: &NewMessage) -> Result<(), MessageRepoError> {
@@ -787,7 +714,9 @@ impl MemoryMessageRepo {
         let env = if self.env.is_empty() { "local" } else { &self.env };
         let mut rows: Vec<_> = staged.values().flat_map(|s| s.deliveries.iter().cloned()).collect();
         if changes.iter().any(|c| c.delivery.env != env) { return Err(Error::Invalid("environment mismatch".into())); }
-        super::delivery::apply_changes(&mut rows, &changes)?;
+        super::delivery::apply_changes_with(&mut rows, &changes, |old, next| {
+            staged.get_mut(&old.session_id).unwrap().versions.record(Some(old), next);
+        })?;
         let mut result = Vec::new();
         let mut events = Vec::new();
         for command in admission {
@@ -824,9 +753,14 @@ impl MemoryMessageRepo {
             if direct { registry_staged.as_mut().unwrap().get_mut(&command.message.session_id).unwrap().current_msg_seq = Some(entry.seq); }
             let message = super::delivery::canonical(&command, entry.seq);
             let (deliveries, context_changes) = super::delivery::plan_admission(env, &command, entry.seq, &rows, None)?;
-            super::delivery::apply_changes(&mut rows, &context_changes)?;
+            super::delivery::apply_changes_with(&mut rows, &context_changes, |old, next| {
+                entry.versions.record(Some(old), next);
+            })?;
             if deliveries.iter().any(|new| rows.iter().any(|old| old.delivery_id == new.delivery_id
                 || (new.run_id.is_some() && new.run_id == old.run_id))) { return Err(Error::Conflict); }
+            for row in &deliveries {
+                entry.versions.record(None, row);
+            }
             rows.extend(deliveries.clone());
             if let Some(display) = super::delivery::canonical_display(&command, entry.seq - 1) {
                 entry.messages.push(display);

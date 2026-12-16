@@ -18,6 +18,9 @@ async fn minutes_chat_projection_orders_and_skips_private_sources() {
     let next = service.minutes_sources(session_cmd("group-1",&session,Some("mgr")),3).await.unwrap();
     assert!(next.events.is_empty());
     assert_eq!(page.view_key,next.view_key);
+    _sessions.add_participant(&session,Participant::bot("another",ParticipantRole::Consultant)).await.unwrap();
+    let later=service.minutes_sources(session_cmd("group-1",&session,Some("mgr")),-1).await.unwrap();
+    assert_eq!(later.view_key,page.view_key);
     assert!(service.minutes_sources(session_cmd("group-1",&session,Some("stranger")),0).await.is_err());
 }
 
@@ -140,18 +143,38 @@ async fn minutes_state_machine_includes_business_outputs_and_human_confirmation_
         business_row(&repo,&session,"human_1",None,Domain::DirectA2a,
             MessageAudience::directed(["human_1"]).unwrap(),"chat",None,"私聊不纳入").await;
         let page = service.minutes_sources(session_cmd("group-1",&session,Some("human_1")),0).await.unwrap();
-        assert_eq!(page.events.len(),3,"{strategy:?}");
-        assert!(page.events[0].text.starts_with("待人类确认："));
-        assert!(page.events[1].text.starts_with("人类回复："));
-        assert!(page.events[2].text.contains("采购仍待外部执行"));
+        let standalone = strategy == GroupStrategy::StateMachine;
+        let ids = |p: &bcs_service_api::application::v1::MinutesSourcePage|
+            p.events.iter().map(|e| e.seq).collect::<Vec<_>>();
+        assert_eq!(ids(&page), if standalone { vec![2, 3] } else { vec![2, 3, 5] });
+        assert_eq!(page.events[0].text, "是否接受周五提交？");
+        assert_eq!(page.events[0].activity.as_ref().unwrap().event, "input_request");
+        assert_eq!(page.events[1].text, "接受周五提交，尚未执行采购");
+        assert_eq!(page.events[1].activity.as_ref().unwrap().event, "input_response");
+        if !standalone { assert!(page.events[2].text.contains("采购仍待外部执行")); }
         assert_eq!(page.scanned_through_seq,9);
         assert!(!page.completed,"run artifacts do not complete the containing Session");
         if strategy == GroupStrategy::StateMachine { export_synthetic_page("sm-participant", &page); }
         sessions.update_participant_message_view_scope(&session,"human_1",MessageViewScope::Full).await.unwrap();
         let full = service.minutes_sources(session_cmd("group-1",&session,Some("human_1")),0).await.unwrap();
-        assert_eq!(full.events.len(),5);
+        assert_eq!(ids(&full), if standalone { vec![1, 3, 4] } else { vec![1, 3, 4, 5] });
+        let history = if standalone {
+            repo.list_state_machine_history("group-1", &session, None, None, 50).await.unwrap()
+        } else {
+            repo.query_messages(MessageQuery {
+                group_id: "group-1".into(), session_id: session.clone(), cursor: None, limit: 50,
+                keyword: None, sender_id: None, message_type: None, time_range: None,
+                visible_from_seq: None, owner_filter: MessageOwnerFilter::IsNull, human_view: None,
+            }).await.unwrap()
+        };
+        assert!(full.events.iter().all(|e| history.messages.iter().any(|m| m.session_seq == e.seq)));
+        sessions.add_participant(&session, Participant::bot("mgr", ParticipantRole::Manager)).await.unwrap();
+        let bot = service.minutes_sources(session_cmd("group-1",&session,Some("mgr")),0).await.unwrap();
+        assert_eq!(ids(&bot), if standalone { vec![] } else { vec![5] });
+        assert!(bot.events.iter().all(|e| e.activity.as_ref().unwrap().event == "published"));
         if strategy == GroupStrategy::StateMachine { export_synthetic_page("sm-full", &full); }
-        assert!(full.events[0].text.starts_with("节点产出（不等于验收通过）："));
+        assert_eq!(full.events[0].text, "测算：单日20单，尚待复核");
+        assert_eq!(full.events[0].activity.as_ref().unwrap().event, "output");
         assert!(!full.events.iter().any(|e|e.text.contains("内部运行面板") || e.text.contains("私聊不纳入")));
         assert_eq!(*fallback.session_calls.lock().await,0);
     }
@@ -224,3 +247,42 @@ fn export_bot_page(name: &str, page: &bcs_service_api::application::v1::MinutesS
         writeln!(file,"{}",serde_json::json!({"name":name,"page":page})).unwrap();
     }
 }
+
+#[tokio::test]
+async fn minutes_chat_resolves_window_once_per_authorized_anchor_and_epoch() {
+    let (mut service, repo, sessions, _, _) = service_fixture(GroupStrategy::Chat,0,0,vec![]).await;
+    let session = "group-1:abcde124";
+    let mut manager = Participant::bot("mgr", ParticipantRole::Driver);
+    manager.bot_name = Some("负责人".into());
+    sessions.create("group-1", NewSessionParams {
+        id: Some(session.into()), session_kind: SessionKind::Chat,
+        participants: vec![manager, Participant::bot("worker-a", ParticipantRole::Worker)],
+        ..Default::default()
+    }).await.unwrap();
+    for _ in 0..2000 {
+        append_history(&repo, "group-1", session, "mgr", "消息", None).await;
+    }
+    let counted = Arc::new(CountingMessageRepo::new(repo));
+    service.message_repo = counted.clone();
+    service.new_participant_visible_limit = 2000;
+    let cmd = || session_cmd("group-1", session, Some("mgr"));
+    service.minutes_sources(cmd(), -1).await.unwrap();
+    assert!(counted.window_calls.lock().await.is_empty());
+    for after in (0..2000).step_by(20) {
+        let page = service.minutes_sources(cmd(), after).await.unwrap();
+        assert_eq!(page.events.len(), 20);
+        assert_eq!(page.events[0].speaker, "mgr");
+        assert_eq!(page.events[0].speaker_name.as_deref(), Some("负责人"));
+    }
+    assert_eq!(*counted.window_calls.lock().await, [(2000, 2000)]);
+    *counted.epoch.lock().await = 1;
+    service.minutes_sources(cmd(), 0).await.unwrap();
+    service.minutes_sources(session_cmd("group-1",session,Some("worker-a")), 0).await.unwrap();
+    service.new_participant_visible_limit = 10;
+    assert!(service.minutes_sources(cmd(), 0).await.unwrap().events.is_empty());
+    assert_eq!(*counted.window_calls.lock().await,
+        [(2000, 2000), (2000, 2000), (2000, 2000), (2000, 10)]);
+}
+
+#[path = "minutes_roster.rs"]
+mod roster;

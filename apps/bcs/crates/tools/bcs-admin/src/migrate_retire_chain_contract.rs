@@ -288,21 +288,28 @@ async fn verify_interrupted_upgrade(db: Arc<dyn DbPlugin>, target: Retirement<'_
         .await?;
     assert!(recorded.is_empty(), "no success record before the tail runs");
 
-    target.finish(raw, 1).await?;
+    // SQLite always applies through the current head. The MySQL fixture
+    // explicitly stops after retirement to exercise the historical upgrade.
+    let added = if matches!(target, Retirement::Sqlite) { 2 } else { 1 };
+    target.finish(raw, added).await?;
     verify_no_legacy_tables(raw, flavor).await?;
     target.finish(raw, 0).await?;
 
     // Pre-retirement history names/checksums and every active row are
-    // byte-identical; the tail only appended its own record.
+    // byte-identical. Verify the exact new records in order.
     let after = snapshot_active(raw).await?;
-    assert_eq!(after.history.len(), before.history.len() + 1);
+    assert_eq!(after.history.len(), before.history.len() + added);
     assert_eq!(
         &after.history[..before.history.len()],
         &before.history[..],
         "pre-retirement migration history must be untouched"
     );
-    assert_eq!(after.history.len(), version);
-    let last = after.history.last().expect("retirement record");
+    if matches!(target, Retirement::Sqlite) {
+        let minutes = after.history.last().expect("minutes record");
+        assert_eq!(minutes.get_i64("version")?, Some(49));
+        assert_eq!(minutes.get_string("name")?.as_deref(), Some("native_minutes"));
+    }
+    let last = &after.history[version - 1];
     assert_eq!(last.get_i64("version")?, Some(version as i64));
     assert_eq!(last.get_string("name")?.as_deref(), Some("retire_legacy_friendship"));
     for ((table, old_rows), (_, new_rows)) in before.tables.iter().zip(&after.tables) {

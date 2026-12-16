@@ -223,7 +223,13 @@ Relationship request/trace snapshots are scoped using the independent
 The existing friend-connections route scopes verified caller attribution after
 principal verification. Removed friendship routes are not restored.
 
-## Optional minutes routes
+## Native minutes routes
+
+The public Session minutes path also exposes GET sources (document, revision,
+zero-based block and authorized view) and GET/POST join-brief (Session policy).
+The application enforces management rights and the source binding. The V1
+contract is in api-contracts/v1/openapi/minutes.yaml. The signed and native
+identity route tests are in tests/bot_brief_routes.rs.
 
 GET/POST /openapi/v1/collaboration/sessions/{sid}/minutes use the injected
 SessionMinutesService: GET reads, POST explicitly enables/renews observation.

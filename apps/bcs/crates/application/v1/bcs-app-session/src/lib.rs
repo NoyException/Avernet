@@ -22,6 +22,7 @@ mod projections;
 #[cfg(test)]
 mod tests;
 mod minutes;
+pub mod minutes_dispatch;
 mod bot_brief;
 mod bot_brief_self;
 pub use bot_brief_self::SelfBotBriefServiceImpl;

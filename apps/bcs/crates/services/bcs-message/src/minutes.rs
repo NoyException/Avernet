@@ -1,40 +1,177 @@
 use super::*;
-use bcs_domain::{MessageViewScope, PersistedMessage, PersistedMessageStatus, SenderType, MessageVisibilityDomain,
-    STATE_MACHINE_OUTPUT_MESSAGE_TYPE, STATE_MACHINE_HUMAN_INPUT_PROMPT_MESSAGE_TYPE,
-    STATE_MACHINE_HUMAN_INPUT_RESPONSE_MESSAGE_TYPE};
-use bcs_service_api::application::v1::{MinutesSource, MinutesSourcePage};
+use bcs_domain::{
+    MessageViewScope, MessageVisibilityDomain, PersistedMessage, PersistedMessageStatus,
+    STATE_MACHINE_HUMAN_INPUT_PROMPT_MESSAGE_TYPE, STATE_MACHINE_HUMAN_INPUT_RESPONSE_MESSAGE_TYPE,
+    STATE_MACHINE_OUTPUT_MESSAGE_TYPE, SenderType,
+};
+use bcs_service_api::types::minutes::{MinutesActivity, MinutesSource, MinutesSourcePage};
+
+// Cache only a numeric lower bound. Every page still reauthorizes the caller,
+// checks the history epoch and applies the canonical per-message filters.
+#[derive(Default)]
+pub(super) struct MinutesWindows(std::sync::Mutex<std::collections::HashMap<String, i64>>);
+
+impl MinutesWindows {
+    async fn resolve<E>(
+        &self,
+        key: String,
+        query: impl Future<Output = Result<i64, E>>,
+    ) -> Result<i64, E> {
+        if let Some(start) = self.0.lock().unwrap().get(&key).copied() {
+            return Ok(start);
+        }
+        let start = query.await?;
+        let mut windows = self.0.lock().unwrap();
+        if windows.len() >= 256 {
+            windows.clear();
+        }
+        windows.insert(key, start);
+        Ok(start)
+    }
+}
 
 impl MessageService {
-    pub(super) async fn read_minutes_sources(&self, cmd: SessionHistoryCommand, after: i64)
-        -> Result<MinutesSourcePage, GroupUseCaseError> {
+    pub(super) async fn read_minutes_sources(
+        &self,
+        cmd: SessionHistoryCommand,
+        after: i64,
+        through: Option<i64>,
+    ) -> Result<MinutesSourcePage, GroupUseCaseError> {
         let fail = |s: &str| GroupUseCaseError::Forbidden(s.into());
-        let session = self.session_repo.try_get(&cmd.session_id).await?
-            .ok_or_else(|| fail("Session unavailable"))?;
-        let group = self.group.try_get(&session.group_id).await?
-            .ok_or_else(|| fail("Group unavailable"))?;
+        // Session and its authorization snapshot are separate reads. Retry the
+        // entire authorization once on roster drift, never a denial or missing target.
+        let mut retried = false;
+        let (session, group, auth) = loop {
+            let session = self
+                .session_repo
+                .try_get(&cmd.session_id)
+                .await?
+                .ok_or_else(|| fail("Session unavailable"))?;
+            let group = self
+                .group
+                .try_get(&session.group_id)
+                .await?
+                .ok_or_else(|| fail("Group unavailable"))?;
+            self.authorize_provider_scope(&group, Some(&session), &cmd.caller)
+                .await?;
+            let auth = self
+                .session_repo
+                .read_authorization_snapshot(&session.id)
+                .await?
+                .ok_or_else(|| fail("Session authorization unavailable"))?;
+            if !auth.live || !auth.participants.iter().any(|p| {
+                Some(p.actor_id.as_str()) == cmd.view_bot_id.as_deref()
+            }) {
+                return Err(fail("Minutes view unavailable"));
+            }
+            let inconsistent = auth.id != session.id
+                || auth.group_id != group.id
+                || auth.status != session.status
+                || auth.session_kind != session.session_kind
+                || auth.message_visibility_version != session.message_visibility_version
+                || auth.participant_join_seq != session.participant_join_seq
+                || auth.participants.len() != session.participants.len()
+                || auth
+                    .participants
+                    .iter()
+                    .zip(&session.participants)
+                    .any(|(a, p)| {
+                        a.actor_id != p.bot_uuid
+                            || a.actor_kind != p.actor_kind
+                            || a.role != p.role
+                            || a.message_view_scope != p.message_view_scope
+                            || a.effective_mode != p.effective_mode()
+                    });
+            if !inconsistent {
+                break (session, group, auth);
+            }
+            if retried {
+                return Err(ServiceError::Conflict("Session authorization changed".into()).into());
+            }
+            retried = true;
+        };
         let canonical_sm = self.persisted_state_machine_history
             && session.created_at >= self.state_machine_cutoff_timestamp;
         let canonical = match group.group_strategy {
-            GroupStrategy::Chat | GroupStrategy::ManagerWorker => self.should_use_new_path(&group, Some(&session)),
+            GroupStrategy::Chat | GroupStrategy::ManagerWorker => {
+                self.should_use_new_path(&group, Some(&session))
+            }
             GroupStrategy::StateMachine => canonical_sm,
         };
         if cmd.group_id != group.id || !canonical {
             return Err(fail("Minutes require canonical persisted Session history"));
         }
-        let actor = cmd.view_bot_id.as_deref().ok_or_else(|| fail("Minutes require a view actor"))?;
-        let participant = session.participants.iter().find(|p| p.bot_uuid == actor)
+        let actor = cmd
+            .view_bot_id
+            .as_deref()
+            .ok_or_else(|| fail("Minutes require a view actor"))?;
+        let participant = session
+            .participants
+            .iter()
+            .find(|p| p.bot_uuid == actor)
             .ok_or_else(|| fail("View actor is not a Session participant"))?;
-        let head = self.message_repo.get_current_seq(&session.id).await
+        let head = self
+            .message_repo
+            .get_current_seq(&session.id)
+            .await
             .map_err(|e| ServiceError::InternalError(e.to_string()))?;
-        if after < -1 || after > head { return Err(fail("Invalid minutes cursor")); }
+        if after < -1 || after > head || through.is_some_and(|v| v < after || v > head) {
+            return Err(fail("Invalid minutes cursor"));
+        }
+        let anchor = session
+            .participant_join_seq
+            .as_ref()
+            .and_then(|m| m.get(actor))
+            .and_then(serde_json::Value::as_i64);
+        // A manual marker may precede the Chat join anchor. Supplemental rows
+        // up to that anchor can still affect the authorized lower bound.
+        let window_anchor = (group.group_strategy == GroupStrategy::Chat)
+            .then_some(anchor.unwrap_or(head));
+        let epoch = self
+            .message_repo
+            .minutes_epoch(&session.id, through.unwrap_or(head), window_anchor)
+            .await
+            .map_err(|e| ServiceError::InternalError(e.to_string()))?;
         let (mut owner, mut from) = Self::compute_session_history_query(
-            head, &group, &session, Some(actor), self.new_participant_visible_limit)?;
-        if group.group_strategy == GroupStrategy::Chat && from.is_some() {
-            let anchor = session.participant_join_seq.as_ref()
-                .and_then(|m| m.get(actor)).and_then(serde_json::Value::as_i64).unwrap_or(head);
-            from = Some(self.message_repo.resolve_history_window_start(
-                &session.id, anchor, self.new_participant_visible_limit).await
-                .map_err(|e| ServiceError::InternalError(e.to_string()))?);
+            head,
+            &group,
+            &session,
+            Some(actor),
+            self.new_participant_visible_limit,
+        )?;
+        // The anchor, limit and mutation epoch determine the exact history
+        // window. Never paginate supplemental rows on GET or renewal.
+        let window = if group.group_strategy == GroupStrategy::Chat {
+            from.unwrap_or(1)
+        } else {
+            1
+        };
+        if after >= 0 && group.group_strategy == GroupStrategy::Chat && from.is_some() {
+            let anchor = anchor.unwrap_or(head);
+            let key = serde_json::json!([
+                session.id,
+                session.created_at,
+                actor,
+                participant,
+                auth.message_visibility_version,
+                anchor,
+                self.new_participant_visible_limit,
+                epoch
+            ])
+            .to_string();
+            from = Some(
+                self.minutes_windows
+                    .resolve(
+                        key,
+                        self.message_repo.resolve_history_window_start(
+                            &session.id,
+                            anchor,
+                            self.new_participant_visible_limit,
+                        ),
+                    )
+                    .await
+                    .map_err(|e| ServiceError::InternalError(e.to_string()))?,
+            );
         }
         let human = Self::human_message_view(&group, Some(&session), Some(actor));
         if group.group_strategy == GroupStrategy::StateMachine {
@@ -42,31 +179,55 @@ impl MessageService {
             owner = MessageOwnerFilter::Any;
             from = None;
         } else if group.group_strategy != GroupStrategy::Chat
-            && human.as_ref().is_some_and(|h| h.scope == MessageViewScope::Participant) {
+            && human
+                .as_ref()
+                .is_some_and(|h| h.scope == MessageViewScope::Participant)
+        {
             // Match classified history: directed Human records may have a Bot owner.
             owner = MessageOwnerFilter::Any;
         }
-        let rows = if after == -1 { Vec::new() } else {
-            self.message_repo.scan_minutes_sources(&session.id, after, head, 20).await
+        // Bound physical positions before cancellation filtering, including empty pages.
+        let scanned = if after == -1 {
+            0
+        } else {
+            through.unwrap_or(head).min(after.saturating_add(20))
+        };
+        let rows = if after == -1 {
+            Vec::new()
+        } else {
+            self.message_repo
+                .scan_minutes_sources(&session.id, after, scanned, 20)
+                .await
                 .map_err(|e| ServiceError::InternalError(e.to_string()))?
         };
-        let scanned = if after == -1 { 0 } else if rows.len() < 20 { head } else { rows.last().unwrap().session_seq };
         // MW/SM reader rules are in-memory. Ordinary Chat keeps same-lane
         // context until join-window resolution has a batch port: the existing
         // SQL helper may itself paginate, so calling it for every participant
         // would multiply DB work even on a bounded source page.
-        let stable_readers = session.participants.len() <= 64
-            && group.group_strategy != GroupStrategy::Chat;
+        let stable_readers =
+            session.participants.len() <= 64 && group.group_strategy != GroupStrategy::Chat;
         let mut rules = Vec::new();
-        for p in session.participants.iter().filter(|_| stable_readers && !rows.is_empty()) {
+        for p in session
+            .participants
+            .iter()
+            .filter(|_| stable_readers && !rows.is_empty())
+        {
             let id = p.bot_uuid.as_str();
             let (mut own, mut lower) = Self::compute_session_history_query(
-                head, &group, &session, Some(id), self.new_participant_visible_limit)?;
+                head,
+                &group,
+                &session,
+                Some(id),
+                self.new_participant_visible_limit,
+            )?;
             let h = Self::human_message_view(&group, Some(&session), Some(id));
             if group.group_strategy == GroupStrategy::StateMachine {
                 own = MessageOwnerFilter::Any;
                 lower = None;
-            } else if h.as_ref().is_some_and(|h| h.scope == MessageViewScope::Participant) {
+            } else if h
+                .as_ref()
+                .is_some_and(|h| h.scope == MessageViewScope::Participant)
+            {
                 own = MessageOwnerFilter::Any;
             }
             rules.push((id.to_string(), own, lower, h));
@@ -74,71 +235,170 @@ impl MessageService {
 
         let mut events = Vec::new();
         for m in rows {
-            if !owner_allows(&m, &owner) || from.is_some_and(|v| m.session_seq < v)
-                || human.as_ref().is_some_and(|h| !h.allows(&m)) { continue; }
+            if m.group_id != group.id || !visible(&m, actor, &owner, from, human.as_ref()) {
+                continue;
+            }
             // Immutable business text only. No tools/run_reply/panel/opening feedback loop.
             if m.status != PersistedMessageStatus::Normal {
                 return Err(fail("Minutes invalidated by a non-normal source"));
             }
-            let Some(prefix) = business_source(&m, group.group_strategy, canonical_sm) else { continue; };
-            let text = m.content.get("queue_display_text").or_else(|| m.content.get("text"))
-                .and_then(serde_json::Value::as_str).or_else(|| m.content.as_str())
+            if !business_source(&m, group.group_strategy, canonical_sm) {
+                continue;
+            };
+            let text = m
+                .content
+                .get("queue_display_text")
+                .or_else(|| m.content.get("text"))
+                .and_then(serde_json::Value::as_str)
+                .or_else(|| m.content.as_str())
                 .ok_or_else(|| fail("Unsupported canonical business body"))?;
-            if prefix.len() + text.len() > 32768 { return Err(fail("Minutes source exceeds 32 KiB")); }
-            if text.trim().is_empty() { continue; }
-            let mut reference_readers = if stable_readers { rules.iter().filter(|(_, own, lower, h)|
-                owner_allows(&m, own) && lower.is_none_or(|n| m.session_seq >= n)
-                    && h.as_ref().is_none_or(|h|h.allows(&m)))
-                .map(|(id, _, _, _)|id.clone()).collect::<Vec<_>>() } else { Vec::new() };
+            // Leave oversize messages intact. The engine blocks the page
+            // without committing an out-of-budget row or truncating Focus.
+            if text.trim().is_empty() {
+                continue;
+            }
+            let mut reference_readers = if stable_readers {
+                rules
+                    .iter()
+                    .filter(|(id, own, lower, h)| visible(&m, id, own, *lower, h.as_ref()))
+                    .map(|(id, _, _, _)| id.clone())
+                    .collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
             reference_readers.sort();
-            events.push(MinutesSource { reference_readers, event_id: m.message_id, seq: m.session_seq,
-                speaker: m.sender_id, text: format!("{prefix}{text}"), occurred_at: m.created_at,
-                lane: serde_json::json!([m.owner_bot_id, m.visibility_domain, m.audience]).to_string() });
+            let activity = activity(&m);
+            let event_id = bcs_domain::state_machine_history::project_state_machine_message(&m)
+                .map(|p| p.id)
+                .unwrap_or(m.message_id);
+            events.push(MinutesSource {
+                activity,
+                reference_readers,
+                event_id,
+                seq: m.session_seq,
+                speaker_name: session
+                    .participants
+                    .iter()
+                    .find(|p| p.bot_uuid == m.sender_id)
+                    .and_then(|p| p.bot_name.clone())
+                    .filter(|name| !name.trim().is_empty()),
+                speaker: m.sender_id,
+                text: text.to_owned(),
+                occurred_at: m.created_at,
+                lane: serde_json::json!([m.owner_bot_id, m.visibility_domain, m.audience])
+                    .to_string(),
+            });
         }
         // No current_msg_seq/status/updated_at: ordinary appends must not reset a view.
-        let policy = serde_json::json!([session.id, session.created_at, session.participants,
-            session.participant_join_seq, group.group_strategy, participant, from.unwrap_or(1),
-            self.persisted_state_machine_history, self.state_machine_cutoff_timestamp, self.new_participant_visible_limit, "collaboration-sources-v3-reference-readers"]).to_string();
-        Ok(MinutesSourcePage { view_key: policy, session_id: session.id, after_seq: after.max(0),
-            scanned_through_seq: scanned, head_seq: head,
-            completed: session.status == bcs_service_api::SessionStatus::Completed, events })
+        // Chat references are same-lane only. Adding another participant
+        // cannot change this reader's scope or invalidate an in-flight join.
+        // For classified histories the reader set also governs references.
+        let readers = (group.group_strategy != GroupStrategy::Chat)
+            .then_some((&session.participants, &session.participant_join_seq));
+        let policy = serde_json::json!([
+            session.id,
+            session.created_at,
+            epoch,
+            auth.message_visibility_version,
+            readers,
+            anchor,
+            group.group_strategy,
+            participant,
+            window,
+            self.persisted_state_machine_history,
+            self.state_machine_cutoff_timestamp,
+            self.new_participant_visible_limit,
+            bcs_service_api::types::minutes::MINUTES_PROJECTION
+        ])
+        .to_string();
+        Ok(MinutesSourcePage {
+            limited_coverage: !canonical_sm,
+            view_key: policy,
+            session_id: session.id,
+            after_seq: after.max(0),
+            scanned_through_seq: scanned,
+            head_seq: head,
+            completed: session.status == bcs_service_api::SessionStatus::Completed,
+            events,
+        })
     }
 }
 
-// Same predicate as WorkerHistory in the message repositories. Never include run_reply.
-fn worker_task_display(m: &PersistedMessage, actor: &str) -> bool {
-    m.owner_bot_id.is_none() && m.sender_id == actor && m.message_type == "chat"
-        && m.client_msg_id.as_deref().is_some_and(|id| id.starts_with("task-display:"))
-        && m.visibility_domain == Some(MessageVisibilityDomain::ManagerWorker)
-        && m.audience == Some(bcs_domain::MessageAudience::FullOnly)
-}
-
-fn business_source(m: &PersistedMessage, strategy: GroupStrategy, persisted_sm: bool) -> Option<&'static str> {
-    if !matches!(m.sender_type, SenderType::Human | SenderType::Bot) { return None; }
-    match m.visibility_domain? {
-        MessageVisibilityDomain::Chat if strategy == GroupStrategy::Chat && m.message_type == "chat" => Some(""),
-        MessageVisibilityDomain::ManagerWorker if strategy == GroupStrategy::ManagerWorker
-            && m.message_type == "chat" => Some(""),
-        MessageVisibilityDomain::StateMachine if persisted_sm => match m.message_type.as_str() {
-            "chat" => Some(""), // Public run result, distinct from a private node artifact.
-            STATE_MACHINE_OUTPUT_MESSAGE_TYPE if m.sender_type == SenderType::Human => Some("人类回复："),
-            STATE_MACHINE_OUTPUT_MESSAGE_TYPE => Some("节点产出（不等于验收通过）："),
-            STATE_MACHINE_HUMAN_INPUT_PROMPT_MESSAGE_TYPE => Some("待人类确认："),
-            STATE_MACHINE_HUMAN_INPUT_RESPONSE_MESSAGE_TYPE => Some("人类回复："),
-            _ => None,
-        },
-        _ => None,
+fn visible(
+    m: &PersistedMessage,
+    actor: &str,
+    owner: &MessageOwnerFilter,
+    from: Option<i64>,
+    human: Option<&HumanMessageView>,
+) -> bool {
+    if !owner.allows_history(m, from, human) {
+        return false;
+    }
+    if human.is_some() {
+        return true;
+    }
+    // A public owner slot does not make a directed event public. A temporary
+    // execution role never gives the Bot the Human Full history.
+    match m.audience.as_ref() {
+        Some(a @ bcs_domain::MessageAudience::Directed { .. }) => a.contains(actor),
+        Some(bcs_domain::MessageAudience::FullOnly) => {
+            m.visibility_domain == Some(MessageVisibilityDomain::ManagerWorker)
+                && m.client_msg_id
+                    .as_deref()
+                    .is_some_and(|id| id.starts_with("task-display:"))
+        }
+        None => m.visibility_domain == Some(MessageVisibilityDomain::Chat),
+        _ => true,
     }
 }
 
-// Shared by the current projection and the trusted Reference-reader projection.
-fn owner_allows(m: &PersistedMessage, owner: &MessageOwnerFilter) -> bool {
-    match owner {
-        MessageOwnerFilter::Any => true,
-        MessageOwnerFilter::IsNull => m.owner_bot_id.is_none(),
-        MessageOwnerFilter::Eq(id) => m.owner_bot_id.as_ref() == Some(id),
-        MessageOwnerFilter::WorkerHistory(id) => m.owner_bot_id.as_ref() == Some(id) || worker_task_display(m, id),
-        MessageOwnerFilter::WorkerTaskDisplay(id) => worker_task_display(m, id),
-        MessageOwnerFilter::PublicOrOwner(id) => m.owner_bot_id.as_ref().is_none_or(|v| v == id),
+fn activity(m: &PersistedMessage) -> Option<MinutesActivity> {
+    if m.visibility_domain != Some(MessageVisibilityDomain::StateMachine) {
+        return None;
+    }
+    let metadata = &m.content["metadata"];
+    let key = bcs_domain::state_machine_history::StateMachineHistoryKey::from_metadata(metadata);
+    let event = match m.message_type.as_str() {
+        "chat" => "published",
+        STATE_MACHINE_HUMAN_INPUT_PROMPT_MESSAGE_TYPE => "input_request",
+        STATE_MACHINE_HUMAN_INPUT_RESPONSE_MESSAGE_TYPE => "input_response",
+        _ if m.sender_type == SenderType::Human => "input_response",
+        _ => "output",
+    };
+    let loop_path =
+        serde_json::from_value(metadata["state_machine"]["execution"]["loop_path"].clone())
+            .unwrap_or_default();
+    Some(MinutesActivity {
+        run_id: key
+            .as_ref()
+            .map(|k| k.run_id.clone())
+            .unwrap_or_else(|| m.run_id.clone()),
+        node: key.and_then(|k| k.node),
+        event: event.into(),
+        loop_path,
+    })
+}
+
+fn business_source(m: &PersistedMessage, strategy: GroupStrategy, persisted_sm: bool) -> bool {
+    if !matches!(m.sender_type, SenderType::Human | SenderType::Bot) {
+        return false;
+    }
+    match m.visibility_domain {
+        Some(MessageVisibilityDomain::Chat) => {
+            strategy == GroupStrategy::Chat && m.message_type == "chat"
+        }
+        Some(MessageVisibilityDomain::ManagerWorker) => {
+            strategy == GroupStrategy::ManagerWorker && m.message_type == "chat"
+        }
+        Some(MessageVisibilityDomain::StateMachine) if persisted_sm => {
+            match m.message_type.as_str() {
+                "chat" => strategy != GroupStrategy::StateMachine,
+                STATE_MACHINE_OUTPUT_MESSAGE_TYPE
+                | STATE_MACHINE_HUMAN_INPUT_PROMPT_MESSAGE_TYPE
+                | STATE_MACHINE_HUMAN_INPUT_RESPONSE_MESSAGE_TYPE => true,
+                _ => false,
+            }
+        }
+        _ => false,
     }
 }

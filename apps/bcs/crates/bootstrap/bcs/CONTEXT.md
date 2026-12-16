@@ -437,8 +437,14 @@ required before claiming production capacity or selecting another cache policy.
 
 ## Optional minutes composition
 
-online_minutes wires the Session minutes application and bcs-minutes-client only
-when both BCS_MINUTES_WORKER_URL and BCS_MINUTES_WORKER_TOKEN are configured.
-Neither is configured by default. Invalid/partial configuration fails at startup;
-no credential or private URL default. Http client selection remains at bootstrap.
-The Python Worker is an independently started, single-process optional service.
+Both server roots inject the configured LLM provider and SQL or memory
+repository into online_minutes. Without a provider, observation and brief
+generation remain unavailable. The dispatcher runs in BCS and binds to the
+same queue as the active message flow. Bot self authentication remains separate.
+There is no separate runtime, worker HTTP client or Group Context store.
+
+Built-in minutes clients use private diagnostics. They suppress raw HTTP
+responses, endpoint URLs, request IDs from provider headers and decoder values
+on error. A registered or host-supplied provider must protect prompts, replies
+and transport diagnostics itself. SQL composition binds the full history
+configuration when building the Session repository.

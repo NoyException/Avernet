@@ -124,3 +124,19 @@ async fn absent_owned_bot_is_not_added_by_mode_update() {
     assert!(matches!(error, ApplicationError::Forbidden(_)));
     assert!(!repo.get(&session_id).await.unwrap().participants.iter().any(|p| p.bot_uuid == "owned"));
 }
+
+#[tokio::test]
+async fn join_brief_requires_management_even_for_an_owned_bot() {
+    use bcs_service_api::application::v1::SessionMessageService;
+    let (service, _, id) = fixture().await;
+    assert!(!service.minutes_policy(human("manager"), &id, None).await.unwrap());
+    for action in [None, Some(true), Some(false)] {
+        assert!(matches!(
+            service.minutes_policy(human("alice"), &id, action).await,
+            Err(ApplicationError::Forbidden(_))
+        ));
+    }
+    assert!(service.minutes_policy(human("manager"), &id, Some(true)).await.unwrap());
+    assert!(service.minutes_policy(human("manager"), &id, None).await.unwrap());
+    assert!(!service.minutes_policy(human("manager"), &id, Some(false)).await.unwrap());
+}

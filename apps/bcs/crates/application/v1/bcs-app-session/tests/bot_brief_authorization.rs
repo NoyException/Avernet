@@ -22,7 +22,7 @@ impl GroupMessageHistoryService for History {
     async fn get_session_history(&self,_:SessionHistoryCommand)->Result<SessionHistoryResult,GroupUseCaseError> {unreachable!()}
     async fn minutes_sources(&self,cmd:SessionHistoryCommand,_:i64)->Result<MinutesSourcePage,GroupUseCaseError> {
         self.calls.lock().unwrap().push(cmd);
-        Ok(MinutesSourcePage {view_key:"policy".into(),session_id:"g:1234abcd".into(),after_seq:0,scanned_through_seq:0,head_seq:0,completed:false,events:vec![]})
+        Ok(MinutesSourcePage { limited_coverage:false,view_key:"policy".into(),session_id:"g:1234abcd".into(),after_seq:0,scanned_through_seq:0,head_seq:0,completed:false,events:vec![]})
     }
 }
 fn caller(bot:Option<&str>,human:Option<&str>)->AuthenticatedCaller {
@@ -48,7 +48,7 @@ async fn only_self_or_authorized_owner_can_project_exact_target_bot() {
     let runtime=Arc::new(NoopCollaborationRuntimeService);
     let launch=Arc::new(SessionLaunchApplication::new(bots.clone(),groups.clone(),sessions.clone(),runtime.clone(),Arc::new(NoopSystemMessageService)));
     let history=Arc::new(History::default());
-    let app=SessionServiceImpl::new(launch,sessions,groups,bots,grants,"local".into(),repo,history.clone(),runtime,Arc::new(NoopSystemMessageService))
+    let app=SessionServiceImpl::new(launch,sessions,groups,bots,grants,"local".into(),repo.clone(),history.clone(),runtime,Arc::new(NoopSystemMessageService))
         .with_bot_authority_hook(bcs_test_support::authority_hook_for(bot_repo));
     for (identity,target,ok) in [
         (caller(Some("new-bot"),None),"new-bot",true),
@@ -69,16 +69,29 @@ async fn only_self_or_authorized_owner_can_project_exact_target_bot() {
         assert_eq!(calls.len()-before,usize::from(ok));
         if ok {assert_eq!(calls.last().unwrap().view_bot_id.as_deref(),Some(target));}
     }
-    // Human derived views must not reuse the pre-source-map writer's result.
+    // The human writer now uses canonical extraction order across repositories.
     use sha2::{Digest,Sha256};
     let query=ReadSessionMinutes {caller:caller(None,Some("owner")),session_id:session.id.clone(),view_bot_id:Some("new-bot".into())};
     let page=app.minutes_sources(query.clone(),-1).await.unwrap();
     let derived=|version:&str| format!("{:x}",Sha256::digest(serde_json::json!([
-        "local","owner","new-bot","policy",version
+        "local","local","owner","new-bot","policy","focus5-tail12-v3","attributed-corrections-v3",version
     ]).to_string().as_bytes()));
-    assert_eq!(page.view_key,derived("tail-blocks-v1-n12-collaboration-v3"));
-    assert_ne!(page.view_key,derived("focus5-full-example-n12-collaboration-v2"));
+    assert_eq!(page.view_key,derived("native-tail-v4"));
+    assert_ne!(page.view_key,derived("native-tail-v3"));
+    assert_ne!(page.view_key,derived("native-tail-v2"));
     assert_eq!(app.minutes_sources(query,-1).await.unwrap().view_key,page.view_key);
+
+    // A persisted join can be validated before any model work. Changing the
+    // participant mode while its first claim is pending invalidates it.
+    let joins = repo.clone().minutes_joins().unwrap();
+    joins.policy(&session.id, Some("local"), Some(true)).await.unwrap();
+    repo.add_participant(&session.id, Participant::bot("absent-bot",ParticipantRole::Consultant))
+        .await.unwrap();
+    let grant = joins.pending(0).await.unwrap().unwrap();
+    app.validate_minutes_join(&grant).await.unwrap();
+    repo.update_participant_mode(&session.id, &grant.bot, ParticipantMode::Muted)
+        .await.unwrap();
+    assert!(app.validate_minutes_join(&grant).await.is_err());
 }
 
 struct Identity { calls:Mutex<usize>, revoke:bool }
@@ -110,8 +123,9 @@ fn self_query(actor:Option<&str>)->SelfBotBriefQuery {SelfBotBriefQuery {credent
 #[tokio::test]
 async fn native_identity_is_verified_and_cannot_select_another_bot() {
     let app=SelfBotBriefServiceImpl::new(Arc::new(Identity {calls:Mutex::new(0),revoke:false}),Arc::new(Briefs),"local".into());
-    assert!(app.prepare(self_query(None)).await.is_ok());
-    assert!(app.read(self_query(Some("other-bot")),2).await.is_err());
+    bcs_test_support::contract::minutes::self_bot_brief_service_contract_tests(
+        &app, self_query(None), "new-bot",
+    ).await;
 }
 #[tokio::test]
 async fn native_token_revocation_during_result_read_discards_result() {

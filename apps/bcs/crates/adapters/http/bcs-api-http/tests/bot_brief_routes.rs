@@ -106,3 +106,80 @@ async fn historical_preview_rejects_conflicting_or_get_marker_arguments() {
         assert_eq!(bcs_api_http::router(state).oneshot(req).await.unwrap().status(),StatusCode::BAD_REQUEST);
     }
 }
+
+struct Minutes;
+
+#[async_trait]
+impl SessionMinutesService for Minutes {
+    async fn read(&self, query: ReadSessionMinutes) -> Result<SessionMinutes, ApplicationError> {
+        assert_eq!(query.session_id, "g:s");
+        Ok(SessionMinutes { status: "not_started".into(), ..Default::default() })
+    }
+
+    async fn start(&self, query: ReadSessionMinutes) -> Result<SessionMinutes, ApplicationError> {
+        assert_eq!(query.session_id, "g:s");
+        Ok(SessionMinutes { status: "pending".into(), ..Default::default() })
+    }
+
+    async fn citations(&self, query: ReadSessionMinutes, document: String, revision: u64, block: usize)
+        -> Result<Vec<MinutesCitation>, ApplicationError> {
+        assert_eq!(query.session_id, "g:s");
+        assert_eq!(query.view_bot_id.as_deref(), Some("bot-a"));
+        if document != "view" || revision != 7 || block != 0 {
+            return Err(ApplicationError::conflict("minutes_view_changed", "Refresh minutes"));
+        }
+        Ok(vec![MinutesCitation {
+            speaker_name: None,
+            event_id: "m42".into(), seq: 42, speaker: "甲".into(), occurred_at: 500,
+            text: Some("决定周五上线".into()), context: false, activity: None,
+        }])
+    }
+}
+
+#[async_trait]
+impl SessionMessageService for Minutes {
+    async fn list(&self, _: ListSessionMessages)
+        -> Result<Vec<bcs_service_api::GroupMessage>, ApplicationError> {
+        unreachable!()
+    }
+
+    async fn minutes_policy(&self, _: AuthenticatedCaller, id: &str, enabled: Option<bool>)
+        -> Result<bool, ApplicationError> {
+        assert_eq!(id, "g:s");
+        Ok(enabled.unwrap_or(false))
+    }
+}
+
+#[tokio::test]
+async fn signed_minutes_routes_bind_the_reader_document_and_revision() {
+    use serde_json::json;
+    let mut state = test_state(Arc::new(UnusedRegister))
+        .with_minutes_service(Arc::new(Minutes))
+        .with_bot_brief_service(Arc::new(Preview));
+    state.message_service = Arc::new(Minutes);
+    let router = bcs_api_http::router(state);
+    let path = "/openapi/v1/collaboration/sessions/g%3As/minutes";
+    let sources = "/sources?view_bot_id=bot-a&document_id=view&block=0&revision=7";
+    for (method, suffix, body, pointer, expected) in [
+        ("GET", "", json!({}), "/status", json!("not_started")),
+        ("POST", "", json!({}), "/status", json!("pending")),
+        ("GET", sources, json!({}), "/0/speaker", json!("甲")),
+        ("GET", "/join-brief", json!({}), "/enabled", json!(false)),
+        ("POST", "/join-brief", json!({"enabled":true}), "/enabled", json!(true)),
+    ] {
+        let request = authenticated_requests::authenticated_request(method, &format!("{path}{suffix}"), body);
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response_json(response).await["data"].pointer(pointer), Some(&expected));
+    }
+    for (method, suffix, body, status) in [
+        ("GET", "/sources", json!({}), StatusCode::BAD_REQUEST),
+        ("GET", "/sources?view_bot_id=bot-a&document_id=view&block=0&revision=6", json!({}), StatusCode::CONFLICT),
+        ("POST", "/join-brief", json!({"enabled":"true"}), StatusCode::BAD_REQUEST),
+        ("POST", "/join-brief", json!({"enabled":true, "bot_id":"bot-b"}), StatusCode::BAD_REQUEST),
+    ] {
+        let request = authenticated_requests::authenticated_request(method, &format!("{path}{suffix}"), body);
+        assert_eq!(router.clone().oneshot(request).await.unwrap().status(), status);
+    }
+}

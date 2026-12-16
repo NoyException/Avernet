@@ -285,6 +285,7 @@ export function GroupWorkspaceArea({
             <SessionMinutesSidebar key={`${sessions.selectedSession.sessionId}:${ws.activeIdentity.id}`}
               sessionId={sessions.selectedSession.sessionId} actor={ws.activeIdentity.id}
               participants={sessions.selectedSession.participants}
+              onLocate={headerPanels.locateMessage}
               onClose={closeHeaderPanels} />
           </Suspense>
         )}

@@ -3,7 +3,7 @@ import { sessionMinutes, type SessionMinutesData } from '@/services/workspace/se
 
 /** Per-mounted-view state: never reuse another Session or identity's Markdown. */
 export function useSessionMinutes(sessionId: string, actor: string) {
-  const binding = `${sessionId}:${actor}`;
+  const binding = JSON.stringify([sessionId, actor]);
   const [value, setValue] = useState<{ binding: string; data: SessionMinutesData }>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -42,5 +42,13 @@ export function useSessionMinutes(sessionId: string, actor: string) {
     return () => { epoch.current += 1; window.clearInterval(timer); };
   }, [refresh]);
   return { data: value?.binding === binding ? value.data : undefined, error, loading,
+    invalidate: () => {
+      epoch.current += 1;
+      busy.current = false;
+      setValue(undefined);
+      setLoading(false);
+      setError('纪要视角或版本已变化，正在刷新');
+      void refresh();
+    },
     start: () => refresh(true) };
 }

@@ -23,11 +23,13 @@ function BotBriefPreview({ sessionId, botId }: { sessionId: string; botId: strin
     </Select>}
     <p className="text-xs text-muted-foreground">每页最多100条。仅持久化业务消息可用；工具或编排记录若不可用于摘要，服务端会明确拒绝。</p>
     <Button variant="outline" disabled={!view.selected || view.generating || view.loading} onClick={() => void view.generate()}>
-      {view.generating ? <Spin className="py-0" /> : null}生成 / 查看该时点摘要
+      {view.generating ? <Spin className="py-0" /> : null}{view.data?.status === 'blocked' ? '重试该时点摘要' : '生成 / 查看该时点摘要'}
     </Button>
     {view.error ? <p role="alert" className="text-sm text-destructive">{view.error}</p> : null}
     {view.data ? <div aria-live="polite" className="space-y-2">
-      <p className="text-xs text-muted-foreground">截止消息 #{view.data.cutoff_seq} · {view.data.status === 'ready' ? `已就绪 · Evidence ${view.data.evidence_count} 条` : '生成中（并非没有历史）'}</p>
+      <p className="text-xs text-muted-foreground">截止消息 #{view.data.cutoff_seq} · {view.data.status === 'ready' ? `已就绪 · Evidence ${view.data.evidence_count} 条` :
+        view.data.status === 'blocked' ? '生成已暂停' :
+          view.data.status === 'retrying' ? '暂时失败，将自动重试' : '生成中（并非没有历史）'}</p>
       {view.data.status === 'ready' ? <section aria-label="给Bot的上文摘要"><MinutesMarkdown text={view.data.markdown} /></section> : null}
     </div> : null}
   </div>;

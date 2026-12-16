@@ -41,8 +41,14 @@ pub enum MessageRepoError {
 /// Message history persistence port.
 #[async_trait]
 pub trait MessageRepoPort: Send + Sync + 'static {
-    /// Internal bounded canonical scan, including rows later skipped by policy.
-    /// ASC session_seq, after < seq <= through; environment is store-owned.
+    /// Visibility up to the inclusive snapshot cutoff. Only physical source
+    /// mutations can affect supplemental positions up to a later Chat anchor.
+    async fn minutes_epoch(&self, _session: &str, _through: i64, _window_anchor: Option<i64>)
+        -> Result<String, MessageRepoError> {
+        Err(MessageRepoError::StorageError("minutes visibility epoch unavailable".into()))
+    }
+
+    /// Canonical ASC session_seq range (after, through] without cancelled history.
     async fn scan_minutes_sources(&self, _session: &str, _after: i64, _through: i64, _limit: u32)
         -> Result<Vec<PersistedMessage>, MessageRepoError> {
         Err(MessageRepoError::StorageError("minutes source scan unavailable".into()))

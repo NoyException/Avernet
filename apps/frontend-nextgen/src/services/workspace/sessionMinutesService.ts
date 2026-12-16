@@ -1,3 +1,3 @@
 /** Application service seam for the session minutes panel. */
-export { sessionMinutes } from '@/services/backendApi/collaboration/minutesController';
-export type { SessionMinutesData } from '@/services/backendApi/collaboration/minutesController';
+export { sessionMinutes, minutesSources, joinBriefPolicy } from '@/services/backendApi/collaboration/minutesController';
+export type { SessionMinutesData, MinutesCitation } from '@/services/backendApi/collaboration/minutesController';

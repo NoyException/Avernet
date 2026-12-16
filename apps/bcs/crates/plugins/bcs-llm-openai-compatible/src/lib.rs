@@ -17,9 +17,24 @@ const RESPONSE_LOG_LIMIT: usize = 2048;
 pub struct OpenAiCompatibleLlmClient {
     config: LlmConfig,
     client: reqwest::Client,
+    private_diagnostics: bool,
 }
 
 impl OpenAiCompatibleLlmClient {
+    /// Suppress provider-controlled content in logs and returned errors.
+    pub fn with_private_diagnostics(mut self) -> Self {
+        self.private_diagnostics = true;
+        self
+    }
+
+    fn response_error(&self, error: serde_json::Error) -> String {
+        if self.private_diagnostics {
+            format!("invalid response ({:?})", error.classify())
+        } else {
+            error.to_string()
+        }
+    }
+
     pub fn new(config: LlmConfig) -> Result<Self, LlmError> {
         if config.base_url.trim().is_empty() {
             return Err(LlmError::Config(
@@ -39,7 +54,7 @@ impl OpenAiCompatibleLlmClient {
             .timeout(std::time::Duration::from_millis(config.timeout_ms))
             .build()
             .map_err(|error| LlmError::Config(error.to_string()))?;
-        Ok(Self { config, client })
+        Ok(Self { config, client, private_diagnostics: false })
     }
 
     pub fn build_http_request(
@@ -95,7 +110,11 @@ impl LlmChatCompletionPort for OpenAiCompatibleLlmClient {
         let requested_response_format_type = response_format_type(request.response_format.as_ref());
         let structured_output = structured_output_mode_name(self.config.structured_output);
         let http_request = self.build_http_request(request)?;
-        let url = http_request.url().to_string();
+        let url = if self.private_diagnostics {
+            "<private>".to_owned()
+        } else {
+            http_request.url().to_string()
+        };
         let started_at = Instant::now();
         let response = self
             .client
@@ -103,6 +122,11 @@ impl LlmChatCompletionPort for OpenAiCompatibleLlmClient {
             .await
             .map_err(|error| {
                 let elapsed_ms = elapsed_ms(started_at);
+                if self.private_diagnostics {
+                    warn!(provider = "openai-compatible", elapsed_ms, timeout = error.is_timeout(),
+                        connect = error.is_connect(), "private LLM request failed");
+                    return LlmError::Request(format!("private LLM request failed after {elapsed_ms}ms"));
+                }
                 let diagnostics = reqwest_error_diagnostics(&error);
                 warn!(
                     provider = "openai_compatible",
@@ -147,6 +171,11 @@ impl LlmChatCompletionPort for OpenAiCompatibleLlmClient {
             .await
             .map_err(|error| {
                 let elapsed_ms = elapsed_ms(started_at);
+                if self.private_diagnostics {
+                    warn!(provider = "openai-compatible", elapsed_ms, timeout = error.is_timeout(),
+                        connect = error.is_connect(), "private LLM response body failed");
+                    return LlmError::Response(format!("private LLM response body failed after {elapsed_ms}ms"));
+                }
                 let diagnostics = reqwest_error_diagnostics(&error);
                 warn!(
                     provider = "openai_compatible",
@@ -182,7 +211,11 @@ impl LlmChatCompletionPort for OpenAiCompatibleLlmClient {
                 ))
             })?;
         let elapsed_ms = elapsed_ms(started_at);
-        let body_excerpt = response_excerpt(&body);
+        let body_excerpt = if self.private_diagnostics {
+            format!("<redacted, {} bytes>", body.len())
+        } else {
+            response_excerpt(&body)
+        };
         if !status.is_success() {
             warn!(
                 provider = "openai_compatible",
@@ -190,7 +223,7 @@ impl LlmChatCompletionPort for OpenAiCompatibleLlmClient {
                 url = %url,
                 status = %status,
                 elapsed_ms = elapsed_ms,
-                response_body_excerpt = %body_excerpt,
+                response_bytes = body.len(),
                 "openai-compatible: chat completion returned non-success status"
             );
             return Err(LlmError::Request(format!(
@@ -198,14 +231,16 @@ impl LlmChatCompletionPort for OpenAiCompatibleLlmClient {
             )));
         }
         let raw: Value = serde_json::from_str(&body).map_err(|error| {
+            let category = error.classify();
+            let error = self.response_error(error);
             warn!(
                 provider = "openai_compatible",
                 model = %model,
                 url = %url,
                 status = %status,
                 elapsed_ms = elapsed_ms,
-                response_body_excerpt = %body_excerpt,
-                error = %error,
+                response_bytes = body.len(),
+                error_category = ?category,
                 "openai-compatible: chat completion response is not valid JSON"
             );
             LlmError::Response(format!(
@@ -214,14 +249,16 @@ impl LlmChatCompletionPort for OpenAiCompatibleLlmClient {
         })?;
         let parsed: OpenAiCompatibleChatResponse = serde_json::from_value(raw.clone())
             .map_err(|error| {
+                let category = error.classify();
+                let error = self.response_error(error);
                 warn!(
                     provider = "openai_compatible",
                     model = %model,
                     url = %url,
                     status = %status,
                     elapsed_ms = elapsed_ms,
-                    response_body_excerpt = %body_excerpt,
-                    error = %error,
+                    response_bytes = body.len(),
+                    error_category = ?category,
                     "openai-compatible: chat completion response schema mismatch"
                 );
                 LlmError::Response(format!(
@@ -240,7 +277,7 @@ impl LlmChatCompletionPort for OpenAiCompatibleLlmClient {
                     url = %url,
                     status = %status,
                     elapsed_ms = elapsed_ms,
-                    response_body_excerpt = %body_excerpt,
+                    response_bytes = body.len(),
                     "openai-compatible: chat completion response missing content"
                 );
                 LlmError::Response(format!(

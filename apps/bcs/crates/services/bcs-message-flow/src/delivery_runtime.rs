@@ -587,7 +587,7 @@ impl DeliveryRuntime {
                                 let timeout = self.config.io_timeout;
                                 work.spawn(async move {
                                     let result = match futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(
-                                        tokio::time::timeout(timeout, preparation.prepare(&row)))).await {
+                                        tokio::time::timeout(timeout, preparation.prepare_with_budget(&row, timeout)))).await {
                                         Ok(Ok(result)) => result,
                                         Ok(Err(_)) => Err(bcs_service_api::ServiceError::InternalError("delivery preparation timed out".into())),
                                         Err(_) => Err(bcs_service_api::ServiceError::InternalError("delivery preparation panicked".into())),
@@ -725,9 +725,25 @@ impl DeliveryRuntime {
                             cursors.insert(bot.clone(), row.session_id.clone());
                             // All subsequent failures are conservative possible sends.
                             // Registration failure is provably before transport I/O.
-                            if !matches!(tokio::time::timeout(self.config.io_timeout, self.preparation.before_send(&started, &prepared.command)).await, Ok(Ok(()))) {
+                            let registration = tokio::time::timeout(self.config.io_timeout,
+                                self.preparation.before_send(&started, &prepared.command)).await;
+                            if !matches!(registration, Ok(Ok(()))) {
                                 let Some(current) = evidence_get!(&started.delivery_id) else { continue; };
-                                let retry = current.attempt_no <= retries;
+                                // The attachment lost its grant before any transport IO.
+                                // Re-prepare the original message once without private context.
+                                // A slow grant check can also exhaust the registration
+                                // timeout. No frame reached transport, even if the grant
+                                // write committed. Never present it on the second attempt.
+                                let stripped = current.attempt_no == 1 && match registration {
+                                    Ok(Err(bcs_service_api::ServiceError::DeliveryNotSent {
+                                        code: "minutes_grant_expired", ..
+                                    })) => true,
+                                    Err(_) => started.transport_context_json.as_ref()
+                                        .and_then(|v| v.get("minutes_join"))
+                                        .is_some_and(|id| id.is_string()),
+                                    _ => false,
+                                };
+                                let retry = stripped || current.attempt_no <= retries;
                                 let mut failed = event(&current, Event::DefinitelyNotSent { retry });
                                 failed.request_id = Some(request_id);
                                 evidence_transition!(failed.clone());

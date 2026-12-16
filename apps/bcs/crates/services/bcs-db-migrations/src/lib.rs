@@ -171,6 +171,7 @@ const SQLITE_VERSIONED_MIGRATIONS: &[SqliteMigration] = &[
         version: 48,
         name: "retire_legacy_friendship",
     },
+    SqliteMigration { version: 49, name: "native_minutes" },
 ];
 
 pub fn sqlite_target_version() -> i64 {
@@ -625,6 +626,14 @@ async fn apply_sqlite_migration_body(
             }
             Ok(())
         }
+        // SQLite trigger bodies contain semicolons, so keep each DDL statement whole.
+        49 => {
+            let steps = include_str!("../../../../migrations/sqlite/049_native_minutes.sql")
+                .split("-- statement").map(str::trim).filter(|s| !s.is_empty())
+                .map(|sql| DbTransactionStep::Execute(DbStatement::new(sql))).collect();
+            db.transaction(steps).await?;
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -734,6 +743,9 @@ fn sqlite_migration_checksum(migration: &SqliteMigration) -> String {
     if migration.version == 47 {
         hasher.update(include_bytes!("../../../../migrations/sqlite/047_dist_immutable_objects.sql"));
     }
+    if migration.version == 49 {
+        hasher.update(include_bytes!("../../../../migrations/sqlite/049_native_minutes.sql"));
+    }
     if migration.version == 48 {
         hasher.update(include_bytes!("../../../../migrations/sqlite/048_retire_legacy_friendship.sql"));
     }
@@ -786,3 +798,7 @@ mod catalog_labels_tests;
 #[cfg(test)]
 #[path = "migrations/dist_archive_tests.rs"]
 mod dist_archive_tests;
+
+#[cfg(test)]
+#[path = "migrations/native_minutes_tests.rs"]
+mod native_minutes_tests;

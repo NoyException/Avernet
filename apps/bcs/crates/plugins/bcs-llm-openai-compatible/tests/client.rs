@@ -284,3 +284,42 @@ async fn spawn_hanging_openai_compatible_server() -> String {
     });
     format!("http://{addr}")
 }
+
+#[tokio::test]
+async fn private_failures_do_not_echo_provider_data() {
+    #[derive(Clone, Default)]
+    struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Capture {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+    let capture = Capture::default();
+    // Other tests exercise the same tracing callsites in parallel. Use one
+    // subscriber in this test binary, but capture only this current-thread runtime.
+    let sink = capture.clone();
+    let thread = std::thread::current().id();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false)
+        .with_writer(move || {
+            if std::thread::current().id() == thread { sink.clone() } else { Capture::default() }
+        }).finish();
+    tracing::subscriber::set_global_default(subscriber).unwrap();
+    for (status, body) in [
+        (429, "PRIVATE_MARKER"),
+        (200, r#"{"content":"PRIVATE_MARKER"#),
+        (200, r#"{"content":"PRIVATE_MARKER","choices":"PRIVATE_MARKER"}"#),
+    ] {
+        let base_url = spawn_openai_compatible_response(format!(
+            "HTTP/1.1 {status} Test\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}", body.len()
+        )).await;
+        let client = OpenAiCompatibleLlmClient::new(test_config(&base_url, StructuredOutputMode::JsonSchema, 10_000))
+            .unwrap().with_private_diagnostics();
+        let err = client.complete(test_request(judge_response_format())).await.unwrap_err();
+        assert!(!err.to_string().contains("PRIVATE_MARKER"));
+    }
+    let logs = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+    assert_eq!(logs.matches("response_bytes").count(), 3, "{logs}");
+    assert!(!logs.contains("PRIVATE_MARKER"));
+}
