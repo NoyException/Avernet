@@ -97,6 +97,9 @@ memory/
 skills-lock.json
 
 # Private/local API exports and release artifacts
+/minutes-verify/bcs_session_selected/
+# Local human review recordings and intermediate video files
+/minutes-verify/local-videos/
 aideskdop_bcs*.json
 *.tgz
 

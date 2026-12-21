@@ -396,6 +396,8 @@ dependencies = [
  "bcs-message",
  "bcs-message-flow",
  "bcs-message-store",
+ "bcs-minutes",
+ "bcs-minutes-store",
  "bcs-network-tracing",
  "bcs-observability",
  "bcs-organization",
@@ -903,6 +905,9 @@ dependencies = [
  "bcs-group",
  "bcs-group-store",
  "bcs-jwt",
+ "bcs-llm-api",
+ "bcs-minutes",
+ "bcs-minutes-store",
  "bcs-relation",
  "bcs-service-api",
  "bcs-session",
@@ -2279,6 +2284,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2305,6 +2311,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2314,6 +2321,9 @@ dependencies = [
  "async-trait",
  "bcs-bot",
  "bcs-bot-store",
+ "bcs-db-api",
+ "bcs-db-local",
+ "bcs-db-migrations",
  "bcs-domain",
  "bcs-group",
  "bcs-message-store",
@@ -2391,6 +2401,7 @@ dependencies = [
  "bcs-db-api",
  "bcs-db-local",
  "bcs-db-migrations",
+ "bcs-db-mysql",
  "bcs-domain",
  "bcs-event-store",
  "bcs-message-flow",
@@ -2398,12 +2409,46 @@ dependencies = [
  "bcs-session-store",
  "bcs-test-support",
  "hex",
+ "mysql_async",
  "serde_json",
  "sha2",
  "tempfile",
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "bcs-minutes"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-service-api",
+ "pulldown-cmark",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "bcs-minutes-store"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-config-api",
+ "bcs-db-api",
+ "bcs-db-local",
+ "bcs-db-migrations",
+ "bcs-db-mysql",
+ "bcs-minutes",
+ "bcs-service-api",
+ "bcs-session-store",
+ "bcs-test-support",
+ "mysql_async",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
 ]
 
 [[package]]
@@ -2741,6 +2786,7 @@ dependencies = [
  "mysql_async",
  "serde_json",
  "sha2",
+ "tempfile",
  "tokio",
  "tokio-test",
  "tracing",
@@ -5390,6 +5436,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags",
+ "memchr",
+ "unicase",
+]
+
+[[package]]
 name = "quanta"
 version = "0.12.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7063,6 +7120,12 @@ dependencies = [
  "rand 0.9.5",
  "web-time",
 ]
+
+[[package]]
+name = "unicase"
+version = "2.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
 
 [[package]]
 name = "unicode-ident"

@@ -32,6 +32,7 @@ pub mod metrics;
 pub mod oauth;
 pub mod participant_view_binding;
 pub mod pending_group_message;
+pub mod minutes;
 pub mod provider_stream_gray;
 pub mod repo;
 pub mod secret;

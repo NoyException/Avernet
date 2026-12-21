@@ -9,6 +9,8 @@ pub mod invitation;
 pub mod message_deliveries;
 pub mod register;
 pub mod session;
+pub mod minutes;
+pub mod bot_brief;
 pub mod invite_code;
 pub mod worker_task;
 

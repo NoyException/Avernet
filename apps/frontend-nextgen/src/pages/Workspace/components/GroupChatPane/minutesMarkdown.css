@@ -1,0 +1,103 @@
+/* Scope typography to the minutes reader, not every workbench Markdown view. */
+.markdown-body.minutes-markdown {
+  container-type: inline-size;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.minutes-markdown :is(h1, h2, h3) {
+  padding-bottom: 0;
+  border: 0;
+  font-size: 1.1em;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.minutes-markdown h1 {
+  font-size: 1.25em;
+}
+.minutes-markdown ul {
+  list-style-type: disc;
+}
+.minutes-markdown ol {
+  list-style-type: decimal;
+}
+.minutes-markdown ul ul {
+  list-style-type: circle;
+}
+.minutes-markdown ul ul ul {
+  list-style-type: square;
+}
+
+/* Only the renderer creates divs inside sanitized minutes. Keep horizontal
+ * scrolling local to each comparison and the frozen first column opaque. */
+.minutes-markdown div:has(> table) {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  margin-block: 0.75em;
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.5rem;
+}
+.minutes-markdown div:first-child:has(> table) {
+  margin-top: 0;
+}
+.minutes-markdown div:last-child:has(> table) {
+  margin-bottom: 0;
+}
+.minutes-markdown div > table {
+  margin: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  font-size: 0.9375em;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.minutes-markdown :is(th, td) {
+  min-width: 4.25em;
+  padding: 0.55em 0.65em;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+.minutes-markdown th {
+  text-wrap: balance;
+}
+.minutes-markdown thead tr:last-child th {
+  border-bottom: 1px solid hsl(var(--border));
+}
+.minutes-markdown :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  font-weight: 500;
+}
+.minutes-markdown td:first-child {
+  background: hsl(var(--card));
+}
+
+/* A long condition should wrap, not force one-character columns for prices.
+ * The key stays narrow enough to read the next cell even at minimum width. */
+.minutes-markdown td > span {
+  display: block;
+  width: max-content;
+  max-width: 17em;
+  overflow-wrap: anywhere;
+}
+.minutes-markdown td:first-child > span {
+  max-width: 7em;
+  text-wrap: balance;
+}
+
+@container (max-width: 24rem) {
+  .minutes-markdown td > span {
+    max-width: 11em;
+  }
+  .minutes-markdown td:first-child > span {
+    max-width: 5em;
+  }
+}
+
+/* With two or three columns, notes can take the remaining width instead of
+ * pushing the final few characters of each row off screen. */
+.minutes-markdown td:is(:nth-child(2), :nth-child(3)):last-child > span {
+  width: auto;
+  min-width: 6.5em;
+  max-width: none;
+}

@@ -50,6 +50,8 @@ members = [
     "crates/services/bcs-group-context-store",
     "crates/services/bcs-interaction",
     "crates/services/bcs-message",
+    "crates/services/bcs-minutes",
+    "crates/services/bcs-minutes-store",
     "crates/services/bcs-message-flow",
     "crates/services/bcs-message-store",
     "crates/services/bcs-event-store",
@@ -323,6 +325,8 @@ bcs-app-group   = { path = "crates/application/v1/bcs-app-group" }
 bcs-app-group-context = { path = "crates/application/v1/bcs-app-group-context" }
 bcs-group-store = { path = "crates/services/bcs-group-store" }
 bcs-group-context-store = { path = "crates/services/bcs-group-context-store" }
+bcs-minutes-store = { path = "crates/services/bcs-minutes-store" }
+bcs-minutes = { path = "crates/services/bcs-minutes" }
 bcs-message = { path = "crates/services/bcs-message" }
 bcs-message-flow = { path = "crates/services/bcs-message-flow" }
 bcs-interaction = { path = "crates/services/bcs-interaction" }

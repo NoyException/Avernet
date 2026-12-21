@@ -241,3 +241,7 @@ If credentials have already been committed, revoke or rotate them before cleanin
 ## License
 
 This project is licensed under the [Apache License 2.0](LICENSE).
+
+## 实时纪要与约束记忆
+
+默认算法、启动和交付入口见 [方案 v2](docs/minutes.zh-CN.md)。

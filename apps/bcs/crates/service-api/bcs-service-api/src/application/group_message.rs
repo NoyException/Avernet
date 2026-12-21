@@ -61,6 +61,28 @@ pub struct SessionHistoryResult {
 /// Group message-history application service.
 #[async_trait]
 pub trait GroupMessageHistoryService: Send + Sync {
+    async fn minutes_marker(&self, _session: &str, _message: &str) -> Result<Option<i64>, GroupUseCaseError> {
+        Ok(None)
+    }
+
+    /// Read at most the inclusive authorized snapshot. The durable implementation
+    /// pushes the bound down into its indexed repository scan.
+    async fn minutes_slice(&self, cmd: SessionHistoryCommand, after: i64, through: Option<i64>)
+        -> Result<super::v1::MinutesSourcePage, GroupUseCaseError> {
+        let mut page = self.minutes_sources(cmd,after).await?;
+        if let Some(end)=through {
+            page.events.retain(|e| e.seq<=end);
+            page.scanned_through_seq=page.scanned_through_seq.min(end);
+        }
+        Ok(page)
+    }
+
+    /// Internal read after Session authorization. No legacy transcript fallback.
+    async fn minutes_sources(&self, _cmd: SessionHistoryCommand, _after: i64)
+        -> Result<super::v1::MinutesSourcePage, GroupUseCaseError> {
+        Err(GroupUseCaseError::Forbidden("Minutes require canonical persisted Session history".into()))
+    }
+
     async fn get_history(
         &self,
         cmd: GroupHistoryCommand,

@@ -128,7 +128,7 @@ impl DeliveryRuntime {
         let (_, _, _, policy_version) =
             self.policies(std::slice::from_ref(&row.target_bot_id)).await;
         {
-            let transport = crate::queued_group::QueuedTransportContext {
+            let transport = crate::queued_group::QueuedTransportContext { minutes_join: None,
                 // The protected dispatch carries its own runtime-only
                 // proof; the dev request-scoped cache credential never rides it.
                 caller_expires_at_ms: None,

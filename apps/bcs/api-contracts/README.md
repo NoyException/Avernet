@@ -21,6 +21,12 @@ uv run --with pytest --with pyyaml --with jsonschema \
 
 ## Collaboration HTTP APIs
 
+[`v1/openapi/minutes.yaml`](v1/openapi/minutes.yaml) defines Human observation,
+revision-bound source lookup, Session join policy and private Bot preview.
+The internal Bot self route authenticates its own credential. Only a real
+membership change can generate an automatic handover. See the
+[implementation notes](../../../docs/specs/2026-12-15-bcs-native-minutes/implementation.md).
+
 `collaboration-drafts/v1.yaml` defines the BCS-native `/collaboration/drafts`
 adapter, immutable revisions, Bot management and revocable revision read
 capabilities. It uses the existing BCS entry/proxy without Gateway principals
@@ -100,12 +106,12 @@ service and DAL logs; without a tracing identity, the response omits traceId
 and request_id remains available for correlation.
 See [directed SDK model and REST mapping](edges/directed/v1/README.md).
 
-The current public OpenAPI contract contains 75 operations: 70
+The current public OpenAPI contract contains 82 operations, including 77
 collaboration operations below `/openapi/v1/collaboration/**` and 5 auth
 operations below `/openapi/v1/auth/**`. Collaboration operations span Bot,
 Group, GroupParticipant, Session, SessionParticipant, Invitation, Invite Code,
 Friend Connection, Message Delivery, Event Subscription, Event
-Delivery, and session-bound WebSocket resources. These are the exact endpoints
+Delivery, Session minutes, private Bot previews, and session-bound WebSocket resources. These are the exact endpoints
 served externally by BCN.
 
 The six legacy V1 friendship operations (`/bots/{bot_uuid}/friendships`,

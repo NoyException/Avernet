@@ -103,3 +103,60 @@ must not reimplement session/file authorization or token policy.
 
 - `cargo test --package bcs-app-session --manifest-path src/bcs/Cargo.toml`
 - `cargo check --package bcs-app-session --all-targets --manifest-path src/bcs/Cargo.toml`
+
+## Native minutes and private handovers
+
+SessionMinutesServiceImpl reads and renews an authorized Human observation.
+SessionServiceImpl resolves the caller, view Actor and Session settings.
+Only an authenticated Human with Session management authority can change the
+default-off join setting. BotBriefServiceImpl schedules a private manual
+preview for a Bot or its authorized Human. A visible message marker fixes the
+inclusive cutoff. The native Bot route rechecks credentials after processing.
+None of these endpoints dispatch a message.
+
+MinutesDispatcher consumes the service ports for history, checkpoints and
+join intents. It owns asynchronous model calls, renewable observation,
+authorization checks before use and publication, and a single-use grant for
+private queued Bot context. Automatic keys include the join occurrence.
+Only identity and scope identifiers cross the scheduling boundary.
+Tests live in online_minutes, bot_brief, bot_brief_authorization and
+session_owner_mode under tests/.
+
+An automatic handover rechecks its membership snapshot and reads only the
+join cutoff, including metadata checks. Recheck the same join after reading
+the initial view. Unstable snapshots are retryable conflicts. Confirmed
+revocation terminates the job. Check the 30-minute automatic grant after
+asynchronous validation, after loading the brief and after the final store
+transition. A late acknowledgement leaves the grant spent and suppresses
+the handover. Human views use `native-tail-v9` and Bot views use
+`native-handover-v2` to isolate [writer and handover changes](../../../services/bcs-minutes/CONTEXT.md)
+from previously derived documents. Both keys include the algorithm and prompt
+versions. `bot_brief_slice` is the single Bot source port: use `through=None`
+to discover the head and pass the inclusive cutoff for the bound snapshot.
+
+Human blocks may carry a typed `recovery` marker. A block can cite ordinary
+sources and several oversized originals. Rehydrate only deferred primary
+citations, in order, reusing each authorized page of at most 20 positions.
+Check view, Session, position, event, author and timestamp. If one original is
+missing or changed, fail the whole lookup. Recheck access after hydration.
+
+Task and join supervisors are independent. A failed task must not cancel other
+views. Return invariant, storage, configuration and permanent request errors to
+supervision, not the model retry path; failed claims retain their lease until
+expiry. Optional Bot context fails closed without bypassing carrier checks.
+One human model attempt per claim lets the engine persist retry state and
+shrink the next batch; after three extraction failures the dispatcher may fetch
+one exact authorized oversized original for a raw-message tail repair, without
+persisting its body. Bot attempts and delivery rules are unchanged.
+A manual preview POST can resume a blocked
+checkpoint or rebuild an expired one after authorization. GET stays read-only.
+Poll retrying with the same cutoff. Human model attempts check the current
+observation deadline after source authorization and before each send. Expiry
+pauses at the last checkpoint and releases the claim, including on late replies.
+When an authorized human read of the same Session returns a different view
+key, dispatch reports ViewChanged. The repository retires the claim and
+transfers the current deadline atomically. A denied read or a different
+Session cannot trigger a transfer. Bot jobs keep their original cutoff.
+The `online_minutes` integration tests use the dispatcher request builder and
+the native engine. The [review response](../../../../../../docs/specs/2026-12-15-bcs-native-minutes/review-response.md)
+describes synthetic replay and manual scoring.

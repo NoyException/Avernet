@@ -206,6 +206,9 @@ pub(super) async fn execute(
                     }
                 }
 
+                SessionCommands::Brief { session, bot_id, cutoff_seq } => {
+                    super::session_history_output::brief(&client, &session, bot_id.as_deref(), cutoff_seq, json).await?;
+                }
                 SessionCommands::Messages {
                     session,
                     view_bot,

@@ -21,6 +21,13 @@ mod message;
 mod projections;
 #[cfg(test)]
 mod tests;
+mod minutes;
+pub mod minutes_dispatch;
+mod bot_brief;
+mod bot_brief_self;
+pub use bot_brief_self::SelfBotBriefServiceImpl;
+pub use bot_brief::BotBriefServiceImpl;
+pub use minutes::SessionMinutesServiceImpl;
 
 pub use connection::GroupSessionConnectionServiceImpl;
 pub use delivery_admission::{DeliveryAdmissionServiceImpl, ERROR_INTERNAL_READ};

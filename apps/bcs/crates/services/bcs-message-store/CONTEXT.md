@@ -173,3 +173,25 @@ legacy rows, pagination, query count, index selection, and storage errors.
 Returned history rows are bounded by LIMIT; candidate/target scan work remains
 data-dependent for long cancellation-dense ranges. SQLite verifies source-index
 selection; remote MySQL/OceanBase execution plans need deployment verification.
+
+## Minutes source scan
+
+scan_minutes_sources reads ascending physical positions between an exclusive
+cursor and an inclusive bound under the current environment and Session.
+The application uses pages of 20. Cancellation filtering matches history before
+the message service applies audience rules. minutes_epoch distinguishes
+changes to existing sources from ordinary appends. SQL maintains counts of cancellations and
+possibly sent or live targets per source. A source is hidden exactly when
+there is a cancellation and no such target. Updates to the physical source
+and transitions across that visibility boundary increment independent
+counters for 16 aligned block sizes. SQLite 049 and MySQL 052 populate the
+counters for pre-existing managed deliveries. Memory tracks the same
+visibility transitions as part of its staged delivery transaction.
+
+[Prefix queries](src/minutes_versions.rs) sum disjoint indexed ranges in one
+statement. Each base-16 digit uses at most 15 rows and the result is one row.
+Only physical edits and deletes may affect a later Chat join anchor.
+Visibility stops at the inclusive cutoff, including for earlier manual markers.
+Changing target status while a completed sibling remains visible cannot
+invalidate a snapshot. Do not change the terminal-state predicate in isolation.
+See the cancellation and history repository conformance tests.

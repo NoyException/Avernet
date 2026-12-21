@@ -108,6 +108,8 @@ pub struct UpdateSessionParticipantMessageViewScopeWithEvent {
 /// Session 持久化 port。
 #[async_trait]
 pub trait SessionRepoPort: Send + Sync {
+    /// Session-owned join outbox, committed with actual membership changes.
+    fn minutes_joins(self: std::sync::Arc<Self>) -> Option<std::sync::Arc<dyn super::minutes::MinutesJoinRepoPort>> { None }
     /// Claims a stable Direct A2A identity, even when queue admission is disabled.
     /// Check identity invariants and required environment-scoped storage keys.
     async fn validate_session_registry(&self) -> ServiceResult<()> {

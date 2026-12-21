@@ -26,6 +26,31 @@ pub struct ListSessionMessages {
 /// routes.
 #[async_trait]
 pub trait SessionMessageService: Send + Sync {
+    async fn minutes_policy(&self, _caller: AuthenticatedCaller, _session: &str, _enable: Option<bool>)
+        -> Result<bool, ApplicationError> { Err(ApplicationError::forbidden("Minutes policy unavailable")) }
+
+    async fn validate_minutes_join(&self, _join: &crate::core::minutes::MinutesJoin)
+        -> Result<(), ApplicationError> { Err(ApplicationError::forbidden("Minutes membership unavailable")) }
+
+    async fn bot_brief_marker(&self, _query: super::ReadBotBrief, _id: &str)
+        -> Result<i64, ApplicationError> {
+        Err(ApplicationError::invalid("brief_marker", "Unknown or invisible marker"))
+    }
+
+    /// Authorized target-Bot projection, never a Human Full view. `through`
+    /// is an inclusive frozen cutoff, or None when discovering the current head.
+    /// Unsupported implementations must not silently ignore a supplied cutoff.
+    async fn bot_brief_slice(&self, _query: super::ReadBotBrief, _after: i64, _through: Option<i64>)
+        -> Result<super::MinutesSourcePage, ApplicationError> {
+        Err(ApplicationError::invalid("brief_unsupported", "Bot brief sources are not configured"))
+    }
+
+    /// after=-1 requests authorization metadata only, with no canonical bodies.
+    async fn minutes_sources(&self, _query: super::ReadSessionMinutes, _after: i64)
+        -> Result<super::MinutesSourcePage, ApplicationError> {
+        Err(ApplicationError::invalid("minutes_unsupported", "Minutes sources are not configured"))
+    }
+
     async fn list(&self, query: ListSessionMessages)
     -> Result<Vec<GroupMessage>, ApplicationError>;
 

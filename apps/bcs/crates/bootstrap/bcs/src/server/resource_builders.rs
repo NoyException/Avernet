@@ -667,7 +667,7 @@ pub(super) fn build_openapi_v1_state(
         ApiState::new(
             group_service,
             session_service.clone(),
-            session_service,
+            session_service.clone(),
             invitation_service.clone(),
             register_service,
             principal_verifier,

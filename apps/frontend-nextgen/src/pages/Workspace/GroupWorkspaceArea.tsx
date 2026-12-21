@@ -3,7 +3,7 @@ import { markElementReady } from '@/tracking/perf';
 import type { GroupPanelKind } from '@/pages/Workspace/components/GroupHeader';
 import { filterVisibleGroupMessages } from '@/pages/Workspace/hooks/groupChatHistoryUtils';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import React, { useCallback, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useState } from 'react';
 import { GroupChatAbortUnsupportedDialog } from './components/GroupChatAbortUnsupportedDialog';
 import { GroupChatPane } from './components/GroupChatPane';
 import { GroupMembersPanelSlot } from './components/GroupMembersPanelSlot';
@@ -24,6 +24,9 @@ import { useGroupWorkspace } from './hooks/useGroupWorkspace';
 import { useGroupSidebarProps } from './hooks/useGroupSidebarProps';
 import { useOpenDefaultGroupSession } from './hooks/useOpenDefaultGroupSession';
 import { useSessionManagement } from './hooks/useSessionManagement';
+
+const SessionMinutesSidebar = lazy(() => import('./components/GroupChatPane/SessionMinutesSidebar').then(m => ({ default: m.SessionMinutesSidebar })));
+
 export function GroupWorkspaceArea({
   scope,
   sessionOnly = false,
@@ -277,6 +280,15 @@ export function GroupWorkspaceArea({
           onRemoveSessionMember={sessionManage.removeMember}
           onShareSession={handleShareSession}
         />
+        {activePanel === 'minutes' && sessions.selectedSession && ws.activeIdentity && (
+          <Suspense fallback={null}>
+            <SessionMinutesSidebar key={`${sessions.selectedSession.sessionId}:${ws.activeIdentity.id}`}
+              sessionId={sessions.selectedSession.sessionId} actor={ws.activeIdentity.id}
+              participants={sessions.selectedSession.participants}
+              onLocate={headerPanels.locateMessage}
+              onClose={closeHeaderPanels} />
+          </Suspense>
+        )}
         {(sessions.selectedSession || selectedGroup) && (
           <GroupSessionSidebars
             activePanel={activePanel}

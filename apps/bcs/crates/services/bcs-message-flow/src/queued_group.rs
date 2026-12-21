@@ -5,7 +5,7 @@ use crate::group_flow::{
     ContextProjection, apply_outbound_interceptors, apply_session_participant_scope,
     context_projection_for_delivery, frame_protocol_version, request_session_key,
 };
-use crate::queued_payload::read_bounded_queued_payload;
+use crate::queued_payload::read_bounded_queued_parts;
 use bcs_domain::message_delivery::{DeliveryFlowKind, PersistedMessageDelivery};
 use bcs_protocol::{
     ChannelInfo, ChannelSource, GroupContextInput, GroupContextParticipant, apply_channel_info,
@@ -20,6 +20,12 @@ use bcs_service_api::{
 use bcs_service_api::{ManagedDeliveryPreparationService, ManagedMessageDeliveryService};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::Instant;
+
+mod preparation;
+pub use preparation::prepare_queued_group;
+use preparation::MAX_HANDOVER_LOOKUP;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -142,6 +148,8 @@ pub struct QueuedGroupProjection {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueuedTransportContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes_join: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caller_expires_at_ms: Option<u64>,
     pub version: u32,
@@ -339,27 +347,15 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         &self,
         delivery: &PersistedMessageDelivery,
     ) -> ServiceResult<PreparedManagedDelivery> {
-        let flow = self
-            .flow
-            .upgrade()
-            .ok_or_else(|| invalid("queue owner stopped"))?;
-        if delivery.flow_kind == DeliveryFlowKind::DirectA2a {
-            return flow.direct_chat.as_ref().ok_or_else(|| invalid("direct queue preparation unavailable"))?.prepare_direct(&flow, delivery).await;
-        }
-        let limits = match &flow.delivery_policy { Some(p) => p.snapshot.read().await.policy.clone(), None => Default::default() };
-        let max_messages = delivery.context_selection_json.as_ref().and_then(|v| v.get("max_messages")).and_then(|v| v.as_u64()).unwrap_or(limits.max_context_messages as u64);
-        let contexts = self
-            .deliveries
-            .bounded_contexts(&delivery.delivery_id, max_messages as usize + 1)
-            .await
-            .map_err(|_| invalid("queue context lookup failed"))?;
-        prepare_queued_group_bounded(
-            &flow,
-            delivery,
-            &contexts.rows,
-            contexts.total,
-        )
-        .await
+        self.prepare_delivery(delivery, MAX_HANDOVER_LOOKUP).await
+    }
+
+    async fn prepare_with_budget(
+        &self,
+        delivery: &PersistedMessageDelivery,
+        budget: Duration,
+    ) -> ServiceResult<PreparedManagedDelivery> {
+        self.prepare_delivery(delivery, (budget / 4).min(MAX_HANDOVER_LOOKUP)).await
     }
 
     async fn before_send(
@@ -484,6 +480,9 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
                 .await;
         }
         crate::queued_task::restore(&flow, delivery).await?;
+        if let Some(join) = &transport.minutes_join {
+            flow.system_queue.consume_context(&delivery.session_id,&delivery.target_bot_id,join).await?;
+        }
         Ok(())
     }
 
@@ -615,16 +614,6 @@ pub fn queued_inbound_content(command: &WebSendCommand) -> serde_json::Value {
     content
 }
 
-/// Production protocol preparation used by the managed runtime. In particular,
-/// Inject attachments retain their restrictions when included in chat.send.
-pub async fn prepare_queued_group(
-    flow: &BcsMessageFlow,
-    row: &PersistedMessageDelivery,
-    contexts: &[PersistedMessageDelivery],
-) -> ServiceResult<PreparedManagedDelivery> {
-    prepare_queued_group_bounded(flow, row, contexts, contexts.len() as u64).await
-}
-
 /// Dispatch-time access revalidation shared by the ordinary prepare and the
 /// protected caller branch (review P1): the queue dwell between admission
 /// and the scheduler's pick is a live revocation window — sessions
@@ -702,6 +691,7 @@ async fn prepare_queued_group_bounded(
     row: &PersistedMessageDelivery,
     contexts: &[PersistedMessageDelivery],
     total: u64,
+    handover_deadline: Instant,
 ) -> ServiceResult<PreparedManagedDelivery> {
     let projection = QueuedGroupProjection::decode(row).map_err(|e| invalid(&e))?;
     let repo = flow
@@ -710,7 +700,7 @@ async fn prepare_queued_group_bounded(
         .ok_or_else(|| invalid("queue message repository unavailable"))?;
     let (group, source) = revalidate_queued_access(flow, row).await?;
     let limits = match &flow.delivery_policy { Some(p) => p.snapshot.read().await.policy.clone(), None => Default::default() };
-    let payload = read_bounded_queued_payload(repo.as_ref(), row, contexts, total, limits.max_context_messages, limits.max_context_bytes, |d, text| {
+    let parts = read_bounded_queued_parts(repo.as_ref(), row, contexts, total, limits.max_context_messages, limits.max_context_bytes, |d, text| {
         let projection = QueuedGroupProjection::decode(d)?;
         if d.delivery_id == row.delivery_id && projection.task.as_ref().is_some_and(|t| t.leg == crate::queued_task::TaskLeg::Result) {
             let body = source.content.get("task_result_text").and_then(|v| v.as_str())
@@ -744,6 +734,14 @@ async fn prepare_queued_group_bounded(
     let sender_id = if row.flow_kind == DeliveryFlowKind::System {
         bcs_service_api::core::BCS_SYSTEM_MESSAGE
     } else { source.sender_id.as_str() };
+    let delivery_target = flow.resolve_queued_target(row, false).await?;
+    let context = if row.flow_kind == DeliveryFlowKind::Group && row.state.kind == DeliveryType::Send
+        && projection.task.is_none() && !matches!(delivery_target, BotDeliveryTarget::A2a { .. })
+        && row.attempt_no == 0 && !projection.direct_bot
+        && projection.caller_execution.is_none() && projection.reply_context.is_none() {
+        flow.system_queue.private_context(&row.session_id, &row.target_bot_id, handover_deadline).await
+    } else { None };
+    let (payload, minutes_join) = parts.render(context, limits.max_context_bytes);
     let candidate = GroupMessage {
         id: run_id.clone(),
         timestamp: bcs_protocol::now_ms(),
@@ -760,7 +758,6 @@ async fn prepare_queued_group_bounded(
     let authorized = apply_outbound_interceptors(flow, &row.group_id, &candidate, &target)
         .await
         .map_err(|_| invalid("queue outbound policy rejected delivery"))?;
-    let delivery_target = flow.resolve_queued_target(row, false).await?;
     let relay_route_headers = bcs_config_api::queued_provider_headers::snapshot(&projection.provider_route_headers, &flow.queue_persistable_headers)
         .map_err(invalid)?;
     let provider_route_headers = if delivery_target.is_http_provider() { relay_route_headers.clone() } else { Vec::new() };
@@ -941,6 +938,7 @@ async fn prepare_queued_group_bounded(
     } else { None };
     let owner = BotRunTransportOwner::from_target(&delivery_target);
     let transport = QueuedTransportContext {
+        minutes_join,
         caller_expires_at_ms,
         provider_route_headers: provider_route_headers.clone(),
         relay_route_headers: Some(relay_route_headers),

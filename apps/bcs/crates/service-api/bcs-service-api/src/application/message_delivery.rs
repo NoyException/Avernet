@@ -565,6 +565,16 @@ pub trait ManagedDeliveryPreparationService: Send + Sync {
         &self,
         delivery: &PersistedMessageDelivery,
     ) -> crate::ServiceResult<PreparedManagedDelivery>;
+    /// The runtime enforces this total preparation budget. Implementations
+    /// with optional work can reserve time for mandatory access and policy
+    /// checks. Ordinary preparation remains the default.
+    async fn prepare_with_budget(
+        &self,
+        delivery: &PersistedMessageDelivery,
+        _budget: std::time::Duration,
+    ) -> crate::ServiceResult<PreparedManagedDelivery> {
+        self.prepare(delivery).await
+    }
     /// Resolve the protected dispatch context for one caller row. The
     /// default REFUSES: without a caller-capable resolution the runtime
     /// keeps the anti-downgrade guard (the row converges failed before any

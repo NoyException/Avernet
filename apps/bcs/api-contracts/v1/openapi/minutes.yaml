@@ -1,0 +1,405 @@
+MinutesDocument:
+  type: object
+  required: [document_id, revision, status, blocks, limited_coverage]
+  properties:
+    document_id: {type: string, description: Opaque authorized view identifier. Empty until started.}
+    revision: {type: integer, minimum: 0, description: Pair with document_id for source lookups.}
+    status:
+      type: string
+      enum: [not_started, pending, observing, paused, complete, blocked, retrying, expired]
+    limited_coverage: {type: boolean, description: Some history is unavailable. Applies even before the first block.}
+    blocks:
+      type: array
+      description: Ordered frozen and editable Markdown units. Array indices bind source lookups.
+      items:
+        type: object
+        required: [markdown, fixed]
+        properties:
+          recovery:
+            type: string
+            enum: [source, evidence]
+            description: Only on fixed human fallback blocks. Source is a pointer to an authorized original; evidence is an unreviewed extract. Neither indicates verified content.
+          markdown: {type: string}
+          fixed: {type: boolean, description: Frozen prefix when true; otherwise part of the revisable tail.}
+
+MinutesSources:
+  type: array
+  items:
+    type: object
+    required: [text, event_id, seq, speaker, occurred_at, context, activity]
+    properties:
+      text: {type: string, description: Authorized original message rather than an evidence paraphrase.}
+      event_id: {type: string}
+      seq: {type: integer}
+      speaker: {type: string, description: Source Actor ID}
+      speaker_name: {type: string, description: Optional participant display name at projection time}
+      occurred_at: {type: integer, description: Unix milliseconds}
+      context: {type: boolean, description: Indicates supporting history in the extraction batch}
+      activity:
+        type: [object, 'null']
+        required: [run_id, event]
+        properties:
+          run_id: {type: string}
+          event: {type: string}
+          node:
+            type: [array, 'null']
+            prefixItems: [{type: string}, {type: integer}]
+          loop_path:
+            type: array
+            items:
+              type: object
+              required: [loop_id, iteration, max_iterations]
+              properties:
+                loop_id: {type: string}
+                iteration: {type: integer}
+                max_iterations: {type: integer}
+
+JoinBriefPolicy:
+  type: object
+  required: [enabled]
+  additionalProperties: false
+  properties:
+    enabled: {type: boolean, default: false}
+
+BriefItem:
+  type: object
+  required: [text, refs]
+  properties:
+    text: {type: string}
+    refs: {type: array, items: {type: string}, minItems: 1, uniqueItems: true}
+
+BotBrief:
+  type: object
+  required: [bot_id, cutoff_seq, status, protocol, matters, markdown, evidence_count, references]
+  properties:
+    bot_id: {type: string}
+    cutoff_seq: {type: integer}
+    status:
+      type: string
+      enum: [not_started, pending, retrying, blocked, ready]
+      description: Poll pending or retrying. Repeat an authorized preview POST for the same marker to resume blocked.
+    protocol: {type: string, const: matter-handover-v1}
+    markdown: {type: string}
+    evidence_count: {type: integer}
+    references:
+      type: object
+      additionalProperties: {type: array, items: {type: string}}
+    matters:
+      type: array
+      items:
+        type: object
+        required: [subject, summary, remaining]
+        properties:
+          subject: {type: string}
+          summary: {$ref: '#/BriefItem'}
+          remaining:
+            type: array
+            items: {$ref: '#/BriefItem'}
+
+MinutesDocumentEnvelope:
+  type: object
+  required: [code, message, data, request_id]
+  properties:
+    code: {type: integer}
+    message: {type: string}
+    request_id: {$ref: ../shared.yaml#/RequestId}
+    traceId: {$ref: ../shared.yaml#/TraceId}
+    data: {$ref: '#/MinutesDocument'}
+
+MinutesSourcesEnvelope:
+  type: object
+  required: [code, message, data, request_id]
+  properties:
+    code: {type: integer}
+    message: {type: string}
+    request_id: {$ref: ../shared.yaml#/RequestId}
+    traceId: {$ref: ../shared.yaml#/TraceId}
+    data: {$ref: '#/MinutesSources'}
+
+JoinBriefPolicyEnvelope:
+  type: object
+  required: [code, message, data, request_id]
+  properties:
+    code: {type: integer}
+    message: {type: string}
+    request_id: {$ref: ../shared.yaml#/RequestId}
+    traceId: {$ref: ../shared.yaml#/TraceId}
+    data: {$ref: '#/JoinBriefPolicy'}
+
+BotBriefEnvelope:
+  type: object
+  required: [code, message, data, request_id]
+  properties:
+    code: {type: integer}
+    message: {type: string}
+    request_id: {$ref: ../shared.yaml#/RequestId}
+    traceId: {$ref: ../shared.yaml#/TraceId}
+    data: {$ref: '#/BotBrief'}
+
+Error400:
+  description: Invalid input or unavailable capability.
+  x-error-codes: [invalid_request, minutes_disabled, brief_disabled, brief_capacity, brief_marker]
+  content:
+    application/json:
+      schema: {$ref: ../shared.yaml#/ErrorEnvelope}
+
+Error401:
+  description: Identity required.
+  x-error-codes: [unauthenticated]
+  content:
+    application/json:
+      schema: {$ref: ../shared.yaml#/ErrorEnvelope}
+
+Error403:
+  description: Session, view or operation denied.
+  x-error-codes: [forbidden]
+  content:
+    application/json:
+      schema: {$ref: ../shared.yaml#/ErrorEnvelope}
+
+Error404:
+  description: Session unavailable.
+  x-error-codes: [session_not_found]
+  content:
+    application/json:
+      schema: {$ref: ../shared.yaml#/ErrorEnvelope}
+
+Error409:
+  description: The view, revision or block changed. Refresh the document.
+  x-error-codes: [minutes_view_changed]
+  content:
+    application/json:
+      schema: {$ref: ../shared.yaml#/ErrorEnvelope}
+
+Error500:
+  description: Storage or service failure.
+  x-error-codes: [internal_error]
+  content:
+    application/json:
+      schema: {$ref: ../shared.yaml#/ErrorEnvelope}
+
+SessionMinutesPath:
+  get:
+    operationId: get_session_minutes
+    tags: ["Collaboration / Sessions"]
+    summary: Read the committed minutes without scheduling work.
+    x-avernet-security: {user: required, app: required}
+    parameters:
+      - $ref: ../shared.yaml#/SessionIdPath
+      - $ref: ../shared.yaml#/ViewBotIdQuery
+    responses:
+      "200":
+        description: Authorized response for this caller.
+        headers:
+          Cache-Control:
+            schema: {type: string, const: no-store}
+        content:
+          application/json:
+            schema: {$ref: '#/MinutesDocumentEnvelope'}
+      "400": {$ref: '#/Error400'}
+      "401": {$ref: '#/Error401'}
+      "403": {$ref: '#/Error403'}
+      "404": {$ref: '#/Error404'}
+      "409": {$ref: '#/Error409'}
+      "500": {$ref: '#/Error500'}
+  post:
+    operationId: start_session_minutes
+    tags: ["Collaboration / Sessions"]
+    summary: Start or renew a 30 minute observation and return the committed view.
+    x-avernet-security: {user: required, app: required}
+    parameters:
+      - $ref: ../shared.yaml#/SessionIdPath
+      - $ref: ../shared.yaml#/ViewBotIdQuery
+    responses:
+      "200":
+        description: Authorized response for this caller.
+        headers:
+          Cache-Control:
+            schema: {type: string, const: no-store}
+        content:
+          application/json:
+            schema: {$ref: '#/MinutesDocumentEnvelope'}
+      "400": {$ref: '#/Error400'}
+      "401": {$ref: '#/Error401'}
+      "403": {$ref: '#/Error403'}
+      "404": {$ref: '#/Error404'}
+      "409": {$ref: '#/Error409'}
+      "500": {$ref: '#/Error500'}
+
+MinutesSourcesPath:
+  get:
+    operationId: list_minutes_sources
+    tags: ["Collaboration / Sessions"]
+    summary: Read authorized sources of one zero-based document block.
+    x-avernet-security: {user: required, app: required}
+    parameters:
+      - $ref: ../shared.yaml#/SessionIdPath
+      - $ref: ../shared.yaml#/ViewBotIdQuery
+      - {name: document_id, in: query, required: true, schema: {type: string}}
+      - {name: revision, in: query, required: true, schema: {type: integer}}
+      - {name: block, in: query, required: true, schema: {type: integer}}
+    responses:
+      "200":
+        description: Authorized response for this caller.
+        headers:
+          Cache-Control:
+            schema: {type: string, const: no-store}
+        content:
+          application/json:
+            schema: {$ref: '#/MinutesSourcesEnvelope'}
+      "400": {$ref: '#/Error400'}
+      "401": {$ref: '#/Error401'}
+      "403": {$ref: '#/Error403'}
+      "404": {$ref: '#/Error404'}
+      "409": {$ref: '#/Error409'}
+      "500": {$ref: '#/Error500'}
+
+JoinBriefPath:
+  get:
+    operationId: get_join_brief_policy
+    tags: ["Collaboration / Sessions"]
+    summary: Read the Session manager setting for future Bot joins.
+    x-avernet-security: {user: required, app: required}
+    parameters:
+      - $ref: ../shared.yaml#/SessionIdPath
+    responses:
+      "200":
+        description: Authorized response for this caller.
+        headers:
+          Cache-Control:
+            schema: {type: string, const: no-store}
+        content:
+          application/json:
+            schema: {$ref: '#/JoinBriefPolicyEnvelope'}
+      "400": {$ref: '#/Error400'}
+      "401": {$ref: '#/Error401'}
+      "403": {$ref: '#/Error403'}
+      "404": {$ref: '#/Error404'}
+      "500": {$ref: '#/Error500'}
+  post:
+    operationId: set_join_brief_policy
+    tags: ["Collaboration / Sessions"]
+    summary: Enable future private handovers or cancel pending ones. Requires Session management.
+    x-avernet-security: {user: required, app: required}
+    parameters:
+      - $ref: ../shared.yaml#/SessionIdPath
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/JoinBriefPolicy'}
+    responses:
+      "200":
+        description: Authorized response for this caller.
+        headers:
+          Cache-Control:
+            schema: {type: string, const: no-store}
+        content:
+          application/json:
+            schema: {$ref: '#/JoinBriefPolicyEnvelope'}
+      "400": {$ref: '#/Error400'}
+      "401": {$ref: '#/Error401'}
+      "403": {$ref: '#/Error403'}
+      "404": {$ref: '#/Error404'}
+      "500": {$ref: '#/Error500'}
+
+BotBriefPath:
+  get:
+    operationId: get_bot_brief
+    tags: ["Collaboration / Sessions"]
+    summary: Read a private preview at its original cutoff.
+    x-avernet-security: {user: optional, app: required, bot: optional}
+    x-bcn-identity-policy: human_or_owned_bot
+    parameters:
+      - $ref: ../shared.yaml#/SessionIdPath
+      - {name: bot_id, in: query, description: Required for Human callers., schema: {type: string}}
+      - {name: cutoff_seq, in: query, required: true, schema: {type: integer, minimum: 0}}
+    responses:
+      "200":
+        description: Authorized response for this caller.
+        headers:
+          Cache-Control:
+            schema: {type: string, const: no-store}
+        content:
+          application/json:
+            schema: {$ref: '#/BotBriefEnvelope'}
+      "400": {$ref: '#/Error400'}
+      "401": {$ref: '#/Error401'}
+      "403": {$ref: '#/Error403'}
+      "404": {$ref: '#/Error404'}
+      "500": {$ref: '#/Error500'}
+  post:
+    operationId: prepare_bot_brief
+    tags: ["Collaboration / Sessions"]
+    summary: Schedule a private preview without joining or sending.
+    x-avernet-security: {user: optional, app: required, bot: optional}
+    x-bcn-identity-policy: human_or_owned_bot
+    parameters:
+      - $ref: ../shared.yaml#/SessionIdPath
+      - {name: bot_id, in: query, description: Required for Human callers., schema: {type: string}}
+      - {name: after_message_id, in: query, description: Visible inclusive business message marker., schema: {type: string}}
+    responses:
+      "200":
+        description: Authorized response for this caller.
+        headers:
+          Cache-Control:
+            schema: {type: string, const: no-store}
+        content:
+          application/json:
+            schema: {$ref: '#/BotBriefEnvelope'}
+      "400": {$ref: '#/Error400'}
+      "401": {$ref: '#/Error401'}
+      "403": {$ref: '#/Error403'}
+      "404": {$ref: '#/Error404'}
+      "500": {$ref: '#/Error500'}
+
+SelfBotBriefPath:
+  get:
+    operationId: get_self_bot_brief
+    tags: ["Collaboration / Sessions"]
+    summary: Read a private preview at its original cutoff.
+    x-avernet-security: {}
+    security:
+      - AgentIdentityBearer: []
+    parameters:
+      - $ref: ../shared.yaml#/SessionIdPath
+      - {name: X-BCN-Actor-Bot-Id, in: header, schema: {type: string}}
+      - {name: cutoff_seq, in: query, required: true, schema: {type: integer, minimum: 0}}
+    responses:
+      "200":
+        description: Authorized response for this caller.
+        headers:
+          Cache-Control:
+            schema: {type: string, const: no-store}
+        content:
+          application/json:
+            schema: {$ref: '#/BotBriefEnvelope'}
+      "400": {$ref: '#/Error400'}
+      "401": {$ref: '#/Error401'}
+      "403": {$ref: '#/Error403'}
+      "404": {$ref: '#/Error404'}
+      "500": {$ref: '#/Error500'}
+  post:
+    operationId: prepare_self_bot_brief
+    tags: ["Collaboration / Sessions"]
+    summary: Schedule a private preview without joining or sending.
+    x-avernet-security: {}
+    security:
+      - AgentIdentityBearer: []
+    parameters:
+      - $ref: ../shared.yaml#/SessionIdPath
+      - {name: X-BCN-Actor-Bot-Id, in: header, schema: {type: string}}
+    responses:
+      "200":
+        description: Authorized response for this caller.
+        headers:
+          Cache-Control:
+            schema: {type: string, const: no-store}
+        content:
+          application/json:
+            schema: {$ref: '#/BotBriefEnvelope'}
+      "400": {$ref: '#/Error400'}
+      "401": {$ref: '#/Error401'}
+      "403": {$ref: '#/Error403'}
+      "404": {$ref: '#/Error404'}
+      "500": {$ref: '#/Error500'}

@@ -33,6 +33,7 @@ Read only the sources relevant to the boundary being changed.
 | Frontend nextgen | [Nextgen README](apps/frontend-nextgen/README.md) and [CLAUDE.md](apps/frontend-nextgen/CLAUDE.md) — open-core export from TeamClaw; boundary rules live in its `CLAUDE.md`. |
 | Evolution RSI control plane | [Offline runs](apps/backend/src/agentclaw/community/core/evolution_runs/README.md), [pre-release CI and smoke](docs/specs/2026-12-03-evolution-backend-control/preflight.md), [Bot binding drafts](apps/backend/src/agentclaw/community/core/evolution_bindings/README.md), [Backend release catalog](apps/backend/src/agentclaw/community/core/evolution_catalog/README.md), [Evolution guide](apps/evolution/README.md), [shared Genome contracts](packages/genome-contracts/README.md), [ADR 0029](docs/adr/0029-backend-control-isolated-evolution-execution.md); [Backend release gates](docs/specs/2026-12-03-evolution-backend-control/spec.md). |
 | Evolverun / AgentEvolve | [Evolverun README](apps/evolverun/README.md) and [Agent evolve doc](docs/agent-evolve.md) — historical `clawweb-*` names retained in paths; `apps/evolverun` has no `AGENTS.md` yet. |
+| Minutes | [Engine](apps/bcs/crates/services/bcs-minutes/CONTEXT.md), [store](apps/bcs/crates/services/bcs-minutes-store/CONTEXT.md), [migration and reviews](docs/specs/2026-12-15-bcs-native-minutes/implementation.md) |
 
 Add a module-level `CONTEXT.md` only when that module has stable vocabulary
 that is not already defined here. Add it to this map in the same change.

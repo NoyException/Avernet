@@ -107,7 +107,7 @@ automatic upgrades from earlier Loop development drafts are outside this release
 Use a fresh disposable test database for such drafts; retained data requires a
 separately planned migration. This change does not rewrite database records.
 The same version number can still represent different changes per dialect.
-HumanInput index-size handling is manual; the MySQL chain ends at 029 and never
+HumanInput index-size handling is manual; the original 001–029 chain never
 drops/rebuilds an existing HumanInput index automatically.
 
 The Draft queue branch originally used MySQL 019–024 and SQLite 020–025.
@@ -573,7 +573,7 @@ KEY `idx_human_input_scope_status`
 
 Both `VARCHAR(768)` columns and full `UNIQUE(active_slot_key)` are unchanged.
 No numbered migration drops or rebuilds an existing HumanInput index. Fresh
-MySQL installations use the latest 001–029 chain; 001 and standalone 008 already
+MySQL installations use the full chain; 001 and standalone 008 already
 create the prefix index. Historical 001/008 checksums remain recognized without
 rewriting their records, but accepting history does not inspect the live index.
 
@@ -607,7 +607,7 @@ If deployment reports `ERROR 1071: Specified key was too long`:
    checksums or mark failed migrations successful.
 
 The automatic index replacement drafted as MySQL 028 in this PR was removed.
-The latest MySQL chain ends at 029. A retained database that recorded that draft
+A retained database that recorded that draft
 keeps its record and index; `--to 27 --check-db` can inspect the selected chain,
 while an unrestricted history check rejects its conflicting migration identity. Do not delete or
 rewrite the record to silence that diagnostic.
@@ -619,12 +619,39 @@ cargo test -p bcs-admin human_input_index_migrations_apply_to_real_mysql -- --ig
 
 The test uses a disposable `BCS_TEST_MYSQL_URL`, executes corrected 001 and
 standalone 008, and checks prefix collisions, full slot uniqueness and retained
-historical records. The full-chain test validates all 29 active migrations.
+historical records. The full-chain test uses the active migration files.
 
+## Native minutes (SQLite 051 / MySQL 054)
+
+The migration numbers below are aligned with the refreshed `origin/dev` chain:
+SQLite 049/050 and MySQL 052/053 remain the remote checkpoint and chat-session
+migrations. Native minutes is an additive migration at SQLite 051 / MySQL 054.
+Do not alter or replay any earlier migration on a retained database.
+
+[SQLite 051](sqlite/051_native_minutes.sql) and [MySQL 054](mysql/054_native_minutes.sql)
+use the **same configured BCS database** as Sessions, participants, messages
+and deliveries. They are not standalone summary-table scripts. The migrations
+add `minutes_policy` to `bcs_group_sessions`, five `bcs_minutes_` tables
+(`jobs`, `rows`, `joins`, `epochs`, `ranges`), five named indexes and triggers
+for source versions, visibility and cleanup. SQLite has 13 triggers including
+row cleanup; MySQL has 12 and a cascading foreign key. The initial delivery
+counts come from existing delivery records, not from a SQLite export.
+
+SQLite startup upgrades automatically. For MySQL, validate the complete chain
+with `bcs-admin db migrate --dialect mysql --check-files` offline. To inspect
+just the new SQL use `bcs-admin db migrate --dialect mysql --only 54 --emit-sql`.
+This neither verifies prerequisites nor writes a migration record. An authorized
+operator should check the **unfiltered** target history with `--check-db`,
+verify the physical schema, take a backup, pause affected writers for the
+backfill, then apply pending migrations through the approved deployment flow
+before starting the new server. Check the resulting schema and history again.
+Do not replay the whole SQL export over an existing database. See the
+[interrupted DDL guidance](#interrupted-mysql-ddl) and the
+[SQLite upgrade test](../crates/services/bcs-db-migrations/src/migrations/native_minutes_tests.rs).
 
 ## SQLite
 
-SQLite local mode uses `crates/bootstrap/bcs/src/migrations.rs` for fresh
+SQLite local mode uses [the migration runner](../crates/services/bcs-db-migrations/src/lib.rs) for fresh
 database bootstrap. The bootstrap DDL mirrors the public baseline schema in a
 SQLite-compatible form.
 
@@ -639,7 +666,7 @@ Each migration is recorded only after all of its steps succeed. Re-running
 startup must be idempotent, and checksum mismatches fail startup.
 
 The current SQLite migration chain records consecutive versions `001` through
-`048` (48 versions total).
+`051` (51 versions total).
 Versions whose schema is already created by the startup bootstrap record
 progress as no-ops; version `007` repairs the HumanInput output metadata on
 existing databases, versions `008` and `009` add their tables through the
@@ -665,6 +692,8 @@ Versions `031`–`047` are described in their feature sections in this document
 catalog labels, distributed immutable objects, among others). Version `048`
 retires the two legacy friendship tables; see
 [Retiring the legacy friendship tables](#retiring-the-legacy-friendship-tables-sqlite-048--mysql-050).
+Versions `049` and `050` preserve the remote collaboration checkpoint and chat
+session migrations. Version `051` adds [native minutes](#native-minutes-sqlite-051--mysql-054).
 
 Versions `001`–`021` are defined in Rust. Independent SQL files were introduced
 for `022`–`027` by the message congestion-control change; the runner loads them
@@ -677,7 +706,7 @@ dispatch and recovery columns; no separate completion migration is needed.
 A missing SQL file for an
 earlier version therefore does not imply a missing
 migration. `SQLITE_VERSIONED_MIGRATIONS` and its dispatch in
-`crates/bootstrap/bcs/src/migrations.rs` define the complete chain; frozen DDL
+`crates/services/bcs-db-migrations/src/lib.rs` define the complete chain; frozen DDL
 and guarded schema operations are in its `migrations/` modules.
 Future schema changes should use later numeric versions.
 Do not add pre-open-source local schema repairs to the baseline migration.

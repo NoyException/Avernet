@@ -35,6 +35,8 @@ EXPECTED_OPERATIONS = {
     ("post", "/api/v1/collaboration/state-machine-runs/{run_id}/nodes/{node_id}/respond"),
     ("post", "/api/v1/collaboration/state-machine-runs/{run_id}/reruns"),
     ("post", "/api/v1/collaboration/state-machine-runs/{run_id}/cancel"),
+    ("get", "/api/v1/collaboration/sessions/{session_id}/bot-brief"),
+    ("post", "/api/v1/collaboration/sessions/{session_id}/bot-brief"),
     ("get", "/api/v1/collaboration/sessions/{session_id}/files"),
     ("post", "/api/v1/collaboration/sessions/{session_id}/files"),
     ("get", "/api/v1/collaboration/sessions/{session_id}/files/{file_id}"),

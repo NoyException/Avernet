@@ -114,6 +114,25 @@ its existing three-avatar limit and overflow count. See the
 [header](test/pages/Workspace/components/GroupHeader.test.tsx) and
 [empty state](test/pages/Workspace/components/GroupChatPane/GroupChatEmptyState.test.tsx) tests.
 
+## Session minutes reader
+
+The [minutes sidebar](src/pages/Workspace/components/GroupChatPane/SessionMinutesSidebar.tsx)
+reads the selected identity's committed document. Opening it does not start a
+model job or fetch Bot settings. Only an explicit start or renewal requests a
+30-minute observation. The [reader hook](src/pages/Workspace/hooks/useSessionMinutes.ts)
+polls without overlapping reads and clears private text on failure.
+
+The [BCS contract](../bcs/api-contracts/v1/openapi/minutes.yaml) uses a single
+ordered block array. Displayed citation numbers start at 1; lookups use the
+original zero-based position and the exact document and revision. Do not filter,
+merge or reorder blocks in the browser. A changed revision dismisses citations,
+not the whole reader. Wide tables scroll independently. `recovery` is optional
+and only valid on frozen blocks. Count these separately from limited history;
+a completed observation may still include unreviewed extracts (`evidence`)
+or unorganized utterances (`source`). Only request originals on user action
+and render their text literally. See the [panel](test/sessionMinutesSidebar.test.tsx),
+[source](test/minutesSources.test.tsx) and [client](test/services/backendApi/minutesController.test.ts) tests.
+
 ## Collaboration keyboard focus
 
 The [collaboration routes](src/pages/Workspace/Collaboration) use the brand-blue

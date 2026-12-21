@@ -42,6 +42,8 @@ paths:
     $ref: ./openapi/collaboration-templates.yaml#/CollaborationTemplatesPath
   /api/v1/collaboration/templates/{template_id}:
     $ref: ./openapi/collaboration-templates.yaml#/CollaborationTemplatePath
+  /api/v1/collaboration/sessions/{session_id}/bot-brief:
+    $ref: ./openapi/minutes.yaml#/SelfBotBriefPath
   /api/v1/collaboration/sessions/{session_id}/files:
     $ref: ./openapi/session-files.yaml#/SessionFilesPath
   /api/v1/collaboration/sessions/{session_id}/files/{file_id}:

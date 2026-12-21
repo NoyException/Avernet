@@ -423,7 +423,8 @@ non-default sampling parameters.
 BCS uses one `[database]` selector for all DB-backed stores, including bots,
 providers, edge-permission friendship/profile/request state, identities,
 groups, sessions, collaboration runtime,
-and persisted messages. Public builds support `database.type = "sqlite"` and
+persisted messages, and [native minutes](migrations/README.md#native-minutes-sqlite-051--mysql-054).
+Public builds support `database.type = "sqlite"` and
 `database.type = "mysql"` through the local SQLite and standard MySQL database
 plugins. When MySQL is selected, BCS requires an enabled `[database.mysql]`
 datasource and never falls back to SQLite.

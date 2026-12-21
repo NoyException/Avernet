@@ -12,9 +12,39 @@ use crate::{BcsMessageFlow, queued_group::QueuedGroupProjection};
 #[derive(Default)]
 pub struct QueuedSystemAdmission {
     owner: OnceLock<Weak<BcsMessageFlow>>,
+    minutes: OnceLock<Arc<dyn bcs_service_api::port::minutes::MinutesContextPort>>,
 }
 
 impl QueuedSystemAdmission {
+    pub fn bind_minutes(&self, port: Arc<dyn bcs_service_api::port::minutes::MinutesContextPort>) {
+        assert!(self.minutes.set(port).is_ok(), "minutes context already bound");
+    }
+
+    // Only an existing Group Send can carry the silent, single-Bot context.
+    // No canonical group message, public event or standalone Send is created.
+    pub(crate) async fn private_context(
+        &self,
+        session: &str,
+        bot: &str,
+        deadline: tokio::time::Instant,
+    ) -> Option<(String, String)> {
+        let port = self.minutes.get()?;
+        if tokio::time::Instant::now() >= deadline {
+            return None;
+        }
+        // Drop the lookup on timeout. Only before_send may consume a grant.
+        let context = tokio::time::timeout_at(deadline, port.pending_context(session, bot))
+            .await.ok()??;
+        (tokio::time::Instant::now() < deadline).then_some(context)
+    }
+
+    pub(crate) async fn consume_context(&self, session: &str, bot: &str, id: &str) -> ServiceResult<()> {
+        if let Some(port) = self.minutes.get() {
+            if port.consume(session,bot,id).await { return Ok(()); }
+        }
+        Err(ServiceError::DeliveryNotSent { code:"minutes_grant_expired", retryable:true })
+    }
+
     pub(crate) fn bind(&self, flow: &Arc<BcsMessageFlow>) {
         let _ = self.owner.set(Arc::downgrade(flow));
     }

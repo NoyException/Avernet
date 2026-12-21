@@ -22,6 +22,8 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+bcs-db-mysql.workspace = true
+mysql_async.workspace = true
 bcs-db-migrations = { workspace = true }
 bcs-message-flow = { workspace = true }
 tempfile = { workspace = true }

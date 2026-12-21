@@ -487,6 +487,25 @@ pub(super) fn create_judge_evaluator(
     create_public_judge_evaluator(config)
 }
 
+pub(super) fn minutes_model(config: &BcsConfig, extensions: &BcsServerExtensions)
+    -> crate::Result<Option<(String, Arc<dyn LlmChatCompletionPort>)>> {
+    let settings = resolve_llm_config(config);
+    let model = settings.model.clone();
+    let client: Arc<dyn LlmChatCompletionPort> = if let Some(client)=&extensions.llm_provider {
+        client.clone()
+    } else {
+        match &settings.provider_type {
+            LlmProviderType::None => return Ok(None),
+            LlmProviderType::Other(name) => return Ok(build_registered_llm_provider(config,name)?.map(|c| (model,c))),
+            LlmProviderType::OpenAiCompatible => Arc::new(OpenAiCompatibleLlmClient::new(settings)
+                .map_err(|e| crate::BcsError::InvalidConfig(format!("invalid minutes LLM: {e}")))?.with_private_diagnostics()),
+            LlmProviderType::Anthropic => Arc::new(AnthropicLlmClient::new(settings)
+                .map_err(|e| crate::BcsError::InvalidConfig(format!("invalid minutes LLM: {e}")))?.with_private_diagnostics()),
+        }
+    };
+    Ok(Some((model,client)))
+}
+
 fn resolve_llm_config(config: &BcsConfig) -> LlmConfig {
     let mut llm_config = config.llm.clone();
     if llm_config

@@ -21,3 +21,7 @@ See [knowledge standard](../agents/knowledge-standard.md).
 ## Evolution ownership
 
 - [Backend control and isolated plugin execution](0029-backend-control-isolated-evolution-execution.md): proposed successor to the deployment boundary in ADR 0021; RSI is disabled by default.
+
+## Collaboration
+
+- [Run asynchronous minutes processing inside BCS](0030-bcs-native-minutes.md) (proposed)

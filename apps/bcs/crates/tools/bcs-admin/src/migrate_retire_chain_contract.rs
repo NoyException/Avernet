@@ -164,18 +164,9 @@ enum Retirement<'a> {
 }
 
 impl Retirement<'_> {
-    /// New migrations appended after the retirement tail also apply on the
-    /// SQLite chain; MySQL stops at the selected 050 target.
-    fn tail_applied(&self) -> usize {
-        match self {
-            Self::Sqlite => 3,
-            Self::Mysql(_) => 1,
-        }
-    }
-
     fn history_tail(&self) -> usize {
         match self {
-            Self::Sqlite => 2,
+            Self::Sqlite => 3,
             Self::Mysql(_) => 0,
         }
     }
@@ -304,14 +295,15 @@ async fn verify_interrupted_upgrade(db: Arc<dyn DbPlugin>, target: Retirement<'_
         .await?;
     assert!(recorded.is_empty(), "no success record before the tail runs");
 
-    target.finish(raw, target.tail_applied()).await?;
+    let added = if matches!(target, Retirement::Sqlite) { 4 } else { 1 };
+    target.finish(raw, added).await?;
     verify_no_legacy_tables(raw, flavor).await?;
     target.finish(raw, 0).await?;
 
     // Pre-retirement history names/checksums and every active row are
     // byte-identical; the tail only appended its own records.
     let after = snapshot_active(raw).await?;
-    assert_eq!(after.history.len(), before.history.len() + target.tail_applied());
+    assert_eq!(after.history.len(), before.history.len() + added);
     assert_eq!(
         &after.history[..before.history.len()],
         &before.history[..],
@@ -328,7 +320,7 @@ async fn verify_interrupted_upgrade(db: Arc<dyn DbPlugin>, target: Retirement<'_
         Some("retire_legacy_friendship")
     );
     if matches!(target, Retirement::Sqlite) {
-        for (offset, name) in ["collaboration_checkpoint_progress_version", "chat_dist_sessions"].iter().enumerate() {
+        for (offset, name) in ["collaboration_checkpoint_progress_version", "chat_dist_sessions", "native_minutes"].iter().enumerate() {
             let record = &after.history[version + offset];
             assert_eq!(record.get_i64("version")?, Some((version + offset + 1) as i64));
             assert_eq!(record.get_string("name")?.as_deref(), Some(*name));

@@ -41,8 +41,13 @@ pub struct LlmChatCompletionResponse {
 pub enum LlmError {
     #[error("LLM configuration error: {0}")]
     Config(String),
+    /// No retry implied. Includes invalid requests and rejected credentials.
     #[error("LLM request failed: {0}")]
     Request(String),
+    /// Explicitly transient transport, rate-limit or provider outage. Consumers
+    /// must not infer availability from the text of other error variants.
+    #[error("LLM temporarily unavailable: {0}")]
+    Unavailable(String),
     #[error("LLM response parse failed: {0}")]
     Response(String),
 }

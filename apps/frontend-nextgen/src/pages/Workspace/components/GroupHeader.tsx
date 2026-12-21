@@ -12,6 +12,7 @@ import {
   Bot,
   ChevronRight,
   FolderOpen,
+  FileText,
   History,
   Layers,
   LocateFixed,
@@ -31,7 +32,7 @@ import { SharePopover } from './ManagePanel/SharePopover';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
 
-export type GroupPanelKind = 'none' | 'members' | 'manage' | 'sessionManage' | 'resources' | 'history' | 'sharedInfo';
+export type GroupPanelKind = 'none' | 'members' | 'manage' | 'sessionManage' | 'resources' | 'history' | 'sharedInfo' | 'minutes';
 
 const CONNECTION_COPY = {
   connected: { label: '已连接', tone: 'success' },
@@ -260,6 +261,11 @@ export function GroupHeader({
                 onClick={() => onTogglePanel(activePanel === 'sharedInfo' ? 'none' : 'sharedInfo')}
               />
             )}
+            {selectedSession ? (
+              <GroupHeaderIcon label={activePanel === 'minutes' ? '关闭实时纪要' : '实时纪要'}
+                icon={<FileText className="size-4" aria-hidden />} active={activePanel === 'minutes'}
+                onClick={() => onTogglePanel(activePanel === 'minutes' ? 'none' : 'minutes')} />
+            ) : null}
             {selectedSession ? (
               <GroupHeaderIcon
                 label={activePanel === 'resources' ? '关闭会话文件' : '会话文件'}

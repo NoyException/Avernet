@@ -57,6 +57,7 @@
 // It stays as `src/agentpass.rs` so the internal `#[path]` reuse of this file
 // resolves it identically.
 mod collaboration_output;
+mod session_history_output;
 mod agentpass;
 mod collaboration_snapshot;
 // `oauth` is now a `pub mod` on the `bcs_cli` library (public extension point,

@@ -152,7 +152,7 @@ pub struct BcsMessageFlow {
     pub caller_relay: Option<crate::caller_relay::CallerRelayState>,
     pub(crate) terminal_owner: OnceLock<std::sync::Weak<BcsMessageFlow>>,
     terminal_slots: Arc<tokio::sync::Semaphore>,
-    system_queue: Arc<crate::queued_system::QueuedSystemAdmission>,
+    pub(crate) system_queue: Arc<crate::queued_system::QueuedSystemAdmission>,
 }
 
 impl BcsMessageFlow {
@@ -273,6 +273,10 @@ impl BcsMessageFlow {
         let _ = self.terminal_owner.set(Arc::downgrade(self));
         self.system_queue.bind(self);
         if let Some(direct) = &self.direct_chat { direct.bind_queue(self); }
+    }
+
+    pub fn minutes_queue(&self) -> Arc<crate::queued_system::QueuedSystemAdmission> {
+        self.system_queue.clone()
     }
 
     pub fn system_queue_port(&self) -> Arc<dyn bcs_service_api::application::system_message::SystemMessageQueueService> {

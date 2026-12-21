@@ -1,4 +1,5 @@
 pub mod actor;
+pub mod minutes;
 pub mod a2a_bot;
 pub mod a2a_delivery;
 pub mod collaboration_draft;

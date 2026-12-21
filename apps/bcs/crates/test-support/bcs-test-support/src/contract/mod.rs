@@ -17,6 +17,7 @@ pub mod session_authorization;
 pub mod core;
 pub mod interceptor;
 pub mod lifecycle;
+pub mod minutes;
 pub mod plugin;
 pub mod port;
 pub mod repo;

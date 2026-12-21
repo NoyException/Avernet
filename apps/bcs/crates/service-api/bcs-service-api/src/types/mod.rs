@@ -4,6 +4,7 @@
 //! and `port` contracts without creating reverse dependencies between those
 //! layers.
 
+pub mod minutes;
 pub mod collaboration_draft;
 pub mod dist_runtime;
 pub mod bot_authority;

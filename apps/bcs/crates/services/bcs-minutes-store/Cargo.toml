@@ -1,0 +1,28 @@
+[package]
+name = "bcs-minutes-store"
+description = "Minutes checkpoint repository"
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+rust-version = { workspace = true }
+version = { workspace = true }
+
+[dependencies]
+async-trait = { workspace = true }
+bcs-service-api = { workspace = true }
+serde_json = { workspace = true }
+serde.workspace = true
+sha2.workspace = true
+bcs-db-api.workspace = true
+tokio.workspace = true
+[dev-dependencies]
+bcs-test-support.workspace = true
+bcs-session-store.workspace = true
+bcs-config-api.workspace = true
+mysql_async.workspace = true
+bcs-minutes.workspace = true
+bcs-db-local.workspace = true
+bcs-db-mysql.workspace = true
+bcs-db-migrations.workspace = true
+[lints]
+workspace = true

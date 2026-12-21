@@ -1259,3 +1259,38 @@ Memory and SQL implement the contract, and legacy normal-Group creation uses it
 instead of upsert. Custom downstream Core/repo implementations must implement
 or delegate this method before using legacy creation. Trusted internal upserts
 and DM pair reuse retain their separate behavior. See the [label contract](../../../docs/catalog-labels.md).
+
+## Native minutes and private handovers
+
+application::v1 exposes Human observation and version-bound source lookup,
+Bot-authorized manual previews and manager-only Session policy. Data in
+types::minutes includes attributed citations, activity identity and the
+matter-handover-v1 envelope. An event ID or document key alone grants no access.
+The internal source projection and checkpoints are separate from HTTP DTOs.
+For the unreleased minutes API, `MinutesCoreService::document` and the Session
+facade now share `MinutesDocument`. Rebuild both together. Replace uses of the
+intermediate `SessionMinutes` with ordered `blocks`; use the repository's
+`Progress` for checkpoint tests. No stored row or HTTP version change is needed.
+
+core::minutes defines bounded steps for observation, extraction, writing,
+handover and join authorization. The repository ports in port::repo::minutes
+own leases, ordered deltas and membership occurrences. check_observation
+honors renewal while a model call is in flight. Paused releases only the
+claimed generation without changing the checkpoint. For ViewChanged,
+move_observation retires a valid human claim and renews the authorized
+destination in one transaction using the latest stored deadline. No sources,
+evidence or rendered blocks move across views. The queue can retrieve
+a pending private context and consume it through port::minutes.
+ManagedDeliveryPreparationService::prepare_with_budget receives the overall
+preparation timeout. The default delegates to prepare. Group delivery bounds
+the optional read independently. Cancelling pending_context leaves the grant
+unspent and does not waive any mandatory access or outbound checks.
+JOIN_HANDOVER_MS bounds each automatic grant from its admission time,
+excluding the deadline itself. The join repository checks this window
+under the write lock before changing ready to sending.
+`SessionMessageService::bot_brief_slice` replaces the unbounded Bot source
+overload; implementations must honor the inclusive cutoff. `Stage::Repair`
+retains a citation and ID, not another copy of the hydrated source. Rebuild
+Rust consumers together: the LLM Plugin API adds `LlmError::Unavailable`
+for transient failures, distinct from `Request`. The database Plugin API is
+unchanged. Run the shared harnesses under bcs-test-support/src/contract/minutes.rs.

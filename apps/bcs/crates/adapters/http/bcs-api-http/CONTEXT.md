@@ -223,6 +223,29 @@ Relationship request/trace snapshots are scoped using the independent
 The existing friend-connections route scopes verified caller attribution after
 principal verification. Removed friendship routes are not restored.
 
+## Native minutes and optional Bot brief routes
+
+The public Session minutes path exposes GET sources (document, revision,
+zero-based block and authorized view) and GET/POST join-brief (Session policy).
+The application enforces management rights and source binding. The V1 contract
+is in `api-contracts/v1/openapi/minutes.yaml`; route tests are in
+`tests/bot_brief_routes.rs`.
+
+GET/POST `/openapi/v1/collaboration/sessions/{sid}/minutes` use the injected
+`SessionMinutesService`: GET reads, POST explicitly enables or renews
+observation. Both retain the Gateway Principal boundary and application-owned
+view selection. Responses are no-store. Disabled composition returns
+`minutes_disabled`; the adapter does not contact a Worker, query history or
+decide visibility itself.
+
+GET/POST `bot-brief` under the OpenAPI Session route dispatch verified Gateway
+Principals to `BotBriefService`. The native `/api/v1/collaboration` route uses
+`SelfBotBriefService` to verify Bearer credentials and optional Actor selection;
+it does not trust unsigned Gateway headers. No history, ownership or model
+policy lives in this adapter. OpenAPI Bot brief POST may accept
+`after_message_id` for an explicit historical preview; transport forwards the
+marker and the application resolves source order and authorization.
+
 ## Provider-scoped template backfill
 
 `POST /providers/{provider_id}/bots:backfill` is mounted independently of the

@@ -16,6 +16,8 @@ mod groups;
 mod collaboration;
 mod fusion;
 mod sessions;
+#[path = "client_brief.rs"]
+mod brief;
 mod relations;
 mod channels;
 mod services;

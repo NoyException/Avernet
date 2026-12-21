@@ -428,3 +428,17 @@ reattachment and cache misses. Streaming events do not each resolve the registry
 These are source-derived costs, not measured production throughput. This change
 adds no second resolver cache; representative query-count/load measurements are
 required before claiming production capacity or selecting another cache policy.
+
+## Optional minutes composition
+
+Both server roots inject the configured LLM provider and SQL or memory
+repository into online_minutes. Without a provider, observation and brief
+generation remain unavailable. The dispatcher runs in BCS and binds to the
+same queue as the active message flow. Bot self authentication remains separate.
+There is no separate runtime, worker HTTP client or Group Context store.
+
+Built-in minutes clients use private diagnostics. They suppress raw HTTP
+responses, endpoint URLs, request IDs from provider headers and decoder values
+on error. A registered or host-supplied provider must protect prompts, replies
+and transport diagnostics itself. SQL composition binds the full history
+configuration when building the Session repository.

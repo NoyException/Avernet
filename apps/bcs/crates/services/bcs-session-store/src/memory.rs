@@ -90,6 +90,7 @@ fn validate_session_event_scope(
 
 #[derive(Default)]
 struct MemoryState {
+    minutes: minutes::Outbox,
     sessions: HashMap<String, Session>,
     /// (session_id, bot_uuid) -> 收藏事件时间（epoch ms）。
     /// 仅在 collect 时插入（幂等：已存在则保留原时间，不刷新），uncollect 移除。
@@ -157,6 +158,7 @@ impl GroupSessionMetricsSnapshotPort for MemorySessionRepo {
 
 #[async_trait]
 impl SessionRepoPort for MemorySessionRepo {
+    fn minutes_joins(self: Arc<Self>) -> Option<Arc<dyn bcs_service_api::port::repo::minutes::MinutesJoinRepoPort>> { Some(self) }
     async fn validate_session_registry(&self) -> ServiceResult<()> {
         let registry = self.registry.entries.lock().await;
         for row in registry.values() { crate::registry::check_type(row, row.session_type)?; }
@@ -434,7 +436,8 @@ impl SessionRepoPort for MemorySessionRepo {
 
         // Idempotent: skip if bot already in list.
         let bot_uuid = participant.bot_uuid.clone();
-        if !sess.participants.iter().any(|p| p.bot_uuid == bot_uuid) {
+        if sess.participants.iter().any(|p| p.bot_uuid == bot_uuid) { return Ok(sess.clone()); }
+        {
             sess.participants.push(participant);
             sess.updated_at = now;
         }
@@ -453,7 +456,9 @@ impl SessionRepoPort for MemorySessionRepo {
         );
         sess.participant_join_seq = Some(serde_json::Value::Object(join_map));
 
-        Ok(sess.clone())
+        let updated = sess.clone();
+        st.minutes.add(&updated);
+        Ok(updated)
     }
 
     async fn add_participant_with_event(
@@ -478,6 +483,7 @@ impl SessionRepoPort for MemorySessionRepo {
         }
         sess.updated_at = now;
         let updated = sess.clone();
+        st.minutes.leave(session_id, bot_uuid);
         // collection mark is per-participant; leaving drops it
         st.collected
             .retain(|key, _| !(key.0 == session_id && key.1 == bot_uuid));
@@ -635,6 +641,7 @@ impl SessionRepoPort for MemorySessionRepo {
     async fn delete(&self, session_id: &str) -> ServiceResult<bool> {
         let mut st = self.state.write().await;
         let existed = st.sessions.remove(session_id).is_some();
+        st.minutes.clear(session_id);
         if existed {
             st.collected.retain(|key, _| key.0 != session_id);
         }
@@ -737,3 +744,6 @@ fn commit_group_claim(entries: &mut HashMap<String, bcs_service_api::port::repo:
 
 #[path = "memory_operations/operations_1.rs"]
 mod memory_operations_operations_1;
+
+#[path = "memory_minutes.rs"]
+mod minutes;

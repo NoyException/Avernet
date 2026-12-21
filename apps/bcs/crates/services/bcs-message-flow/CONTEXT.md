@@ -610,3 +610,37 @@ establish production MySQL load capacity. See the
 [shared store conformance](../../test-support/bcs-test-support/src/contract/repo/message_delivery.rs).
 The [delegation regressions](src/caller_delegation_tests.rs) cover a rejected
 reply target followed by a valid sibling with one invocation remaining.
+
+## Optional private handover
+
+The first attempt of an eligible managed Group Send can carry a private
+handover for its exact Session and target. The text fits the remaining context
+byte budget and passes through the normal outbound policy. Delivery metadata
+records only the join ID.
+
+DeliveryRuntime passes its preparation timeout to prepare_with_budget.
+[Group preparation](src/queued_group/preparation.rs) sets the handover
+deadline at the earlier of 100 ms or one quarter of the total timeout from
+preparation start. Standalone preparation uses the 100 ms cap. Only an
+authorized carrier can reach pending_context. If the optional window has
+elapsed, skip the read. If it expires during lookup, drop the future and
+omit both the text and join ID. The original carrier keeps its mandatory
+checks, attachments, bound history and first attempt. A later eligible
+delivery can still use the grant until the original join deadline.
+
+Before transport, the dispatcher rechecks eligibility
+and atomically consumes that grant. If the grant expires or registration
+of a first attempt carrying a private join ID times out before transport,
+prepare the original message once without the handover, even with zero
+safe retries. Preserve bound history, attachments and normal authorization.
+Unknown transport results never cause a handover replay. See the
+[queued Group conformance tests](tests/cases/conformance_queued_group.rs).
+
+QueuedParts keeps the canonical request separate from bound Inject history
+until preparation knows whether the private handover fits. Render private_history
+as one escaped JSON line, then ordinary history, then a single 当前请求：
+marker immediately before the body. Omit the marker when both histories
+are absent. Count the encoded prefix, separator and marker against the
+remaining byte budget. If the private part does not fit, omit its join ID
+as well. Keep the ordinary retry selection unchanged. The queued Group
+conformance tests inspect both text fields of chat.send for all four cases.

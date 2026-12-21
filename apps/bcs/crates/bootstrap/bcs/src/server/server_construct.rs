@@ -403,6 +403,7 @@ impl BcsServer {
         let a2a_chat_runs: Arc<dyn A2aChatRunService> = a2a_chat_impl.clone();
         let a2a_chat_runs = maybe_wrap_a2a_chat_runs(&config, a2a_chat_runs);
         let direct_chat_run_snapshot: Arc<dyn DirectChatRunSnapshotPort> = a2a_chat_impl.clone();
+        let minutes_queue = message_flow_builder.minutes_queue();
         let use_cases = build_use_case_bundle(
             &config,
             message_flow_builder.system_queue_port(),
@@ -583,6 +584,10 @@ impl BcsServer {
             bot_authority.core.clone(),
             edge_grants.clone(),
         );
+
+        let openapi_v1 = crate::online_minutes::wire(openapi_v1,session_repo.clone(),
+            Arc::new(bcs_minutes_store::MemoryMinutesRepo::default()),minutes_queue,
+            minutes_model(&config,&BcsServerExtensions::default()).expect("validated LLM configuration"));
 
         // Build services bundle
         let message_flow = maybe_wrap_message_flow(&config, message_flow);

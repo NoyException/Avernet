@@ -97,6 +97,14 @@ paths:
     $ref: ./openapi/sessions.yaml#/SessionPath
   /openapi/v1/collaboration/sessions/{session_id}/collect:
     $ref: ./openapi/sessions.yaml#/SessionCollectionPath
+  /openapi/v1/collaboration/sessions/{session_id}/minutes:
+    $ref: ./openapi/minutes.yaml#/SessionMinutesPath
+  /openapi/v1/collaboration/sessions/{session_id}/minutes/sources:
+    $ref: ./openapi/minutes.yaml#/MinutesSourcesPath
+  /openapi/v1/collaboration/sessions/{session_id}/minutes/join-brief:
+    $ref: ./openapi/minutes.yaml#/JoinBriefPath
+  /openapi/v1/collaboration/sessions/{session_id}/bot-brief:
+    $ref: ./openapi/minutes.yaml#/BotBriefPath
   /openapi/v1/collaboration/sessions/{session_id}/messages:
     $ref: ./openapi/sessions.yaml#/SessionMessagesPath
   /openapi/v1/collaboration/messages/{message_id}/deliveries:

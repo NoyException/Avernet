@@ -176,6 +176,7 @@ const SQLITE_VERSIONED_MIGRATIONS: &[SqliteMigration] = &[
         name: "collaboration_checkpoint_progress_version",
     },
     SqliteMigration { version: 50, name: "chat_dist_sessions" },
+    SqliteMigration { version: 51, name: "native_minutes" },
 ];
 
 pub fn sqlite_target_version() -> i64 {
@@ -645,6 +646,17 @@ async fn apply_sqlite_migration_body(
             db.transaction(steps).await?;
             Ok(())
         }
+        // SQLite trigger bodies contain semicolons, so keep each DDL statement whole.
+        51 => {
+            let steps = include_str!("../../../../migrations/sqlite/051_native_minutes.sql")
+                .split("-- statement")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|sql| DbTransactionStep::Execute(DbStatement::new(sql)))
+                .collect();
+            db.transaction(steps).await?;
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -763,6 +775,9 @@ fn sqlite_migration_checksum(migration: &SqliteMigration) -> String {
     if migration.version == 50 {
         hasher.update(include_bytes!("../../../../migrations/sqlite/050_chat_dist_sessions.sql"));
     }
+    if migration.version == 51 {
+        hasher.update(include_bytes!("../../../../migrations/sqlite/051_native_minutes.sql"));
+    }
     hex::encode(hasher.finalize())
 }
 
@@ -816,3 +831,7 @@ mod dist_archive_tests;
 #[cfg(test)]
 #[path = "migrations/collaboration_checkpoint_tests.rs"]
 mod collaboration_checkpoint_tests;
+
+#[cfg(test)]
+#[path = "migrations/native_minutes_tests.rs"]
+mod native_minutes_tests;
