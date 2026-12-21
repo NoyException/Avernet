@@ -193,7 +193,7 @@ pub(super) async fn handle_bot_status(
     debug!(
         bot_id = %bot_id,
         status = ?params.status,
-        dynamic_summary = ?params.dynamic_summary,
+        has_summary = params.dynamic_summary.is_some(),
         load = ?params.load,
         "Processing bot.status"
     );

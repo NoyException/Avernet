@@ -55,6 +55,11 @@ No worker policy, network delivery adapter or concrete metrics dependency.
 
 ## Runtime ownership
 
+Streaming registration, mapping, reconnect and disconnect diagnostics use
+branch, Bot and duration metadata, never credentials or token previews.
+[Diagnostic tests](tests/diagnostic_logging.rs) capture both store variants,
+including rejected non-ASCII credentials.
+
 Caches live with the selected shared store, not individual workers. Keys include
 environment. Credential values are memory-only, never logged or included in
 cache statistics; statistics contain only fixed outcome totals. Direct DB writes

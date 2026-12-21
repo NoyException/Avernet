@@ -537,42 +537,17 @@ fn log_bot_event(bot_id: &str, event: &EventFrame) {
         "agent" => {
             // Try to parse agent event and extract key info
             if let Some((run_id, bcs_group_id, stream)) = parse_agent_event(&event.payload) {
-                // Extract text content from data if available
-                let text = event
-                    .payload
-                    .as_ref()
-                    .and_then(|p| p.get("data"))
-                    .and_then(|d| d.get("text"))
-                    .or_else(|| {
-                        event
-                            .payload
-                            .as_ref()
-                            .and_then(|p| p.get("data"))
-                            .and_then(|d| d.get("delta"))
-                    })
-                    .and_then(|t| t.as_str())
-                    .unwrap_or("");
-
-                // Truncate text for readability (use chars() to handle UTF-8 properly)
-                let truncated_text = if text.chars().count() > 100 {
-                    format!("{}...", text.chars().take(100).collect::<String>())
-                } else {
-                    text.to_string()
-                };
-
                 info!(
                     bot_id = %bot_id,
                     run_id = %run_id,
                     bcs_group_id = %bcs_group_id,
                     stream = ?stream,
-                    text = %truncated_text,
                     "📥 [BCS] 收到 Bot 事件"
                 );
             } else {
                 info!(
                     bot_id = %bot_id,
                     event = %event.event,
-                    payload = ?event.payload,
                     "📥 [BCS] 收到 Bot 事件 (解析失败)"
                 );
             }
@@ -591,7 +566,6 @@ fn log_bot_event(bot_id: &str, event: &EventFrame) {
                 info!(
                     bot_id = %bot_id,
                     event = %event.event,
-                    payload = ?event.payload,
                     "📥 [BCS] 收到 Bot 事件 (解析失败)"
                 );
             }
@@ -599,8 +573,6 @@ fn log_bot_event(bot_id: &str, event: &EventFrame) {
         _ => {
             info!(
                 bot_id = %bot_id,
-                event = %event.event,
-                payload = ?event.payload,
                 "📥 [BCS] 收到 Bot 事件 (未知类型)"
             );
         }

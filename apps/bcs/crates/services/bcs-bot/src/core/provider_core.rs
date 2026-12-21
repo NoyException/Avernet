@@ -547,7 +547,6 @@ impl ProviderCore {
                     provider_bot_ref = %provider_bot_ref,
                     connection_mode = "plugin",
                     branch = branch_label,
-                    token_preview = %format!("{}...", &session_token[..session_token.len().min(4)]),
                     "register_provider_bot: plugin bot registered (no binding)"
                 );
                 // bot_runtime_token is None for plugin: the real runtime token

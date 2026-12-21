@@ -3,7 +3,10 @@
 ## Provides
 
 - WebSocket delivery adapter for BCS.
-- Bot runtime entry under `src/bot/`.
+- Bot runtime entry under `src/bot/`. [Receive diagnostics](src/bot/handler.rs)
+  log frame length, dispatch category and close code, not the frame, parser
+  error text or peer-supplied close reason. Do not log event bodies or dynamic
+  summaries, including malformed events. See the handler's `log_tests`.
 - Workbench/Web entry under `src/web/`.
 - Session-bound Workbench connect delivery that delegates current Session
   authorization to the V1 group-session connection service; legacy

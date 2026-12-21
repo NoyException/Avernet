@@ -2,6 +2,11 @@
 
 ## Provides
 
+- [Bot connection](src/core/bot_core.rs) and Plugin registration diagnostics
+  record token presence or branch, not a credential prefix. Non-ASCII tokens
+  follow the same lookup and registration checks as other invalid credentials;
+  see [streaming reconnect](tests/streaming_reconnect.rs).
+
 - [Chat target resolution](src/core/bot_delivery.rs) checks the current Bot,
   Provider affiliation and downlink. `Legacy` skips Card reads and chooses
   WebSocket or Provider webhook. `Gateway` selects the first JSONRPC 1.0

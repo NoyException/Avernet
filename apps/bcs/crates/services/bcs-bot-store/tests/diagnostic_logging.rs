@@ -109,6 +109,35 @@ fn storage_error(error: ServiceError) {
 }
 
 #[tokio::test]
+async fn streaming_logs_omit_credentials_even_on_disconnect_and_failed_lookup() {
+    let dir = tempfile::tempdir().unwrap();
+    let memory = MemoryBotRepo::with_base_dir(dir.path().into());
+    let db = ScriptedDb::new(vec![
+        DbStep::query("WHERE session_token = ?", &["拒绝令牌"], Ok(vec![])),
+    ]);
+    let sql = repository(db.clone());
+    for repo in [&memory as &dyn BotRepoPort, &sql] {
+        let (token, events) = capture_request_logs(REQUEST_ID, async {
+            let token = repo.register_streaming_connection("demo".into()).await.unwrap();
+            repo.disconnect_streaming("demo").await;
+            repo.reconnect_streaming(token.clone()).await.unwrap();
+            assert!(repo.reconnect_streaming("拒绝令牌".into()).await.is_err());
+            token
+        }).await;
+        assert!(events.iter().any(|event| event["fields"]["duration_ms"].is_number()));
+        for event in events {
+            let fields = &event["fields"];
+            for name in ["token", "token_preview", "token_prefix", "session_token"] {
+                assert!(fields.get(name).is_none());
+            }
+            let logged = fields.to_string();
+            assert!(!logged.contains(&token) && !logged.contains("拒绝"));
+        }
+    }
+    db.assert_complete();
+}
+
+#[tokio::test]
 async fn registration_failures_report_repository_and_persistence_context() {
     let db = ScriptedDb::new(vec![
         DbStep::query("SELECT 1 FROM bcs_bots", &["new-bot"], Ok(vec![])),

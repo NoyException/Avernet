@@ -27,6 +27,12 @@ async fn occupied_streaming_slot_rejects_reconnect_until_disconnect() {
         .connect_bot(params(Some(first.token.clone())), ConnectionKind::Streaming)
         .await;
     assert!(matches!(rejected, Err(ConnectError::AlreadyConnected(id)) if id == first.bot_uuid));
+    // An untrusted credential need not have a UTF-8 boundary at byte four.
+    // Diagnostics must not slice it before checking the registration.
+    assert!(matches!(
+        core.connect_bot(params(Some("无效令牌".into())), ConnectionKind::Streaming).await,
+        Err(ConnectError::AlreadyRegistered(_))
+    ));
     assert!(repo.is_connected(&first.bot_uuid).await);
     assert_eq!(repo.find_bot_by_token(&first.token).await, Some(first.bot_uuid.clone()));
 

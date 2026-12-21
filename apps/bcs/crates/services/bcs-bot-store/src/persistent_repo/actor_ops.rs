@@ -569,8 +569,7 @@ impl PersistentBotRepo {
         // Fall back to database indexed lookup
         let result = self.find_bot_by_token_in_db(token).await;
         if result.is_none() {
-            let prefix = &token[..8.min(token.len())];
-            warn!(request_id = %bcs_observability::CurrentRequestId, token_prefix = %prefix, "find_bot_by_token: token not found in memory or database");
+            warn!(request_id = %bcs_observability::CurrentRequestId, "find_bot_by_token: token not found in memory or database");
         }
         result
     }

@@ -36,7 +36,6 @@ impl MemoryBotRepo {
                 .map(|bot| bot.ws_connection.is_some())
                 .unwrap_or(false)
         };
-        let token_preview = |t: &str| format!("{}...", &t[..t.len().min(4)]);
 
         match (bot_exists, is_mock, in_memory_connected) {
             (false, _, _) => {
@@ -70,7 +69,6 @@ impl MemoryBotRepo {
                 info!(
                     bot_id = %bot_id,
                     branch = "create",
-                    token_preview = %token_preview(&session_token),
                     "register_streaming_connection: create"
                 );
                 Ok(session_token)
@@ -135,7 +133,6 @@ impl MemoryBotRepo {
                     bot_id = %bot_id,
                     branch = "promote_mock",
                     previous_token_kind = "mock",
-                    token_preview = %token_preview(&session_token),
                     "register_streaming_connection: promote_mock"
                 );
                 Ok(session_token)
@@ -212,7 +209,7 @@ impl MemoryBotRepo {
         let mut token_to_bot = self.token_to_bot.write().await;
         token_to_bot.insert(session_token.clone(), bot_id.clone());
 
-        info!(bot_id = %bot_id, token = %session_token, "Bot streaming connection registered");
+        info!(bot_id = %bot_id, "Bot streaming connection registered");
 
         Ok(session_token)
     }
@@ -224,7 +221,7 @@ impl MemoryBotRepo {
             match token_to_bot.get(&existing_token) {
                 Some(id) => id.clone(),
                 None => {
-                    warn!(request_id = %bcs_observability::CurrentRequestId, token = %existing_token, "Unknown token for reconnection");
+                    warn!(request_id = %bcs_observability::CurrentRequestId, "Unknown token for reconnection");
                     return Err(());
                 }
             }
@@ -284,7 +281,7 @@ impl MemoryBotRepo {
             );
         }
 
-        info!(bot_id = %bot_id, token = %existing_token, "Bot streaming connection re-established");
+        info!(bot_id = %bot_id, "Bot streaming connection re-established");
 
         Ok((bot_id, existing_token))
     }
@@ -297,7 +294,6 @@ impl MemoryBotRepo {
                 // DO NOT remove token_to_bot mapping - token should persist for reconnection
                 info!(
                     bot_id = %bot_id,
-                    token = %conn.session_token,
                     duration_ms = conn.connected_at.elapsed().as_millis() as u64,
                     "Bot streaming connection removed (token preserved for reconnection)"
                 );
@@ -329,8 +325,8 @@ impl MemoryBotRepo {
 
     pub(super) async fn store_token_mapping_impl(&self, token: String, bot_id: String) {
         let mut token_to_bot = self.token_to_bot.write().await;
-        token_to_bot.insert(token.clone(), bot_id.clone());
-        debug!(bot_id = %bot_id, token = %token, "Token mapping stored");
+        token_to_bot.insert(token, bot_id.clone());
+        debug!(bot_id = %bot_id, "Token mapping stored");
     }
 
     pub(super) async fn get_protocol_version_impl(&self, bot_id: &str) -> u32 {

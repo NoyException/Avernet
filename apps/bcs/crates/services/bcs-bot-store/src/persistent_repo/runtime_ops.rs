@@ -41,7 +41,6 @@ impl PersistentBotRepo {
                 .map(|bot| bot.ws_connection.is_some())
                 .unwrap_or(false)
         };
-        let token_preview = |t: &str| format!("{}...", &t[..t.len().min(4)]);
 
         match (bot_exists, is_mock, in_memory_connected) {
             // truly new (no record anywhere) → create with a real token
@@ -74,7 +73,6 @@ impl PersistentBotRepo {
                 info!(
                     bot_id = %bot_id,
                     branch = "create",
-                    token_preview = %token_preview(&session_token),
                     "register_streaming_connection: create"
                 );
                 Ok(session_token)
@@ -138,7 +136,6 @@ impl PersistentBotRepo {
                     bot_id = %bot_id,
                     branch = "promote_mock",
                     previous_token_kind = "mock",
-                    token_preview = %token_preview(&session_token),
                     "register_streaming_connection: promote_mock"
                 );
                 Ok(session_token)
@@ -221,21 +218,18 @@ impl PersistentBotRepo {
         // Note: Token is NOT persisted to DB here. It will be saved during onboard
         // when save_to_db is called with the session_token.
 
-        let token_preview = format!("{}...", &session_token[..4]);
-        info!(bot_id = %bot_id, token_preview = %token_preview, "register_streaming_connection: connection registered (token in memory only, will persist on onboard)");
+        info!(bot_id = %bot_id, "register_streaming_connection: connection registered (token in memory only, will persist on onboard)");
 
         Ok(session_token)
     }
 
     pub(super) async fn reconnect_streaming_impl(&self, existing_token: String) -> Result<(String, String), ()> {
-        let token_preview = format!("{}...", &existing_token[..existing_token.len().min(4)]);
-        info!(token_preview = %token_preview, "reconnect_streaming: attempting reconnect");
+        info!("reconnect_streaming: attempting reconnect");
 
         // Find bot by token (memory -> database)
         let bot_id = self.find_bot_by_token(&existing_token).await.ok_or(())?;
 
-        let token_preview = format!("{}...", &existing_token[..existing_token.len().min(4)]);
-        info!(bot_id = %bot_id, token_preview = %token_preview, "reconnect_streaming: found bot by token");
+        info!(bot_id = %bot_id, "reconnect_streaming: found bot by token");
 
         let mut bots = self.bots.write().await;
 
@@ -312,8 +306,7 @@ impl PersistentBotRepo {
         let mut token_to_bot = self.token_to_bot.write().await;
         token_to_bot.insert(existing_token.clone(), bot_id.clone());
 
-        let token_preview = format!("{}...", &existing_token[..existing_token.len().min(4)]);
-        info!(bot_id = %bot_id, token_preview = %token_preview, "reconnect_streaming: connection re-established");
+        info!(bot_id = %bot_id, "reconnect_streaming: connection re-established");
 
         Ok((bot_id, existing_token))
     }
@@ -326,7 +319,6 @@ impl PersistentBotRepo {
                 // DO NOT remove token_to_bot mapping - token persists for reconnection
                 info!(
                     bot_id = %bot_id,
-                    token = %conn.session_token,
                     duration_ms = conn.connected_at.elapsed().as_millis() as u64,
                     "Bot streaming connection removed (token preserved for reconnection)"
                 );
@@ -358,8 +350,8 @@ impl PersistentBotRepo {
 
     pub(super) async fn store_token_mapping_impl(&self, token: String, bot_id: String) {
         let mut token_to_bot = self.token_to_bot.write().await;
-        token_to_bot.insert(token.clone(), bot_id.clone());
-        debug!(bot_id = %bot_id, token = %token, "Token mapping stored");
+        token_to_bot.insert(token, bot_id.clone());
+        debug!(bot_id = %bot_id, "Token mapping stored");
     }
 
     pub(super) async fn get_protocol_version_impl(&self, bot_id: &str) -> u32 {

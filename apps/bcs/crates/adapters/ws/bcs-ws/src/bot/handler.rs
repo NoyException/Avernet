@@ -108,7 +108,7 @@ pub async fn handle_connection(
         };
         match msg_result {
             Ok(Message::Text(text)) => {
-                info!(len = text.len(), text = %text, "Received bot frame");
+                log_received_bot_frame(&text);
 
                 match dispatch_frame(&state, &text, &client_tx, &mut registered_bot_id).await {
                     Ok(outcome) => {
@@ -162,7 +162,6 @@ pub async fn handle_connection(
                         }
                     }
                     Err(e) => {
-                        warn!(request_id = %bcs_observability::CurrentRequestId, error = %e, "Frame dispatch error");
                         let error_kind =
                             if let BotWsDispatchError::BotConnectError { bot_uuid, .. } = &e {
                                 if observed_bot_uuid.is_none() {
@@ -172,6 +171,7 @@ pub async fn handle_connection(
                             } else {
                                 WsErrorKind::DispatchError
                             };
+                        warn!(request_id = %bcs_observability::CurrentRequestId, ?error_kind, "Frame dispatch error");
                         metrics_hook
                             .error(WsPeer::Bot, crate::bot::BOT_WS_ENDPOINT, error_kind)
                             .await;
@@ -222,7 +222,6 @@ pub async fn handle_connection(
                 close_reason = WsCloseReason::ClientClose;
                 info!(
                     close_code = ?close_frame.as_ref().map(|f| f.code),
-                    close_reason = ?close_frame.as_ref().map(|f| f.reason.to_string()),
                     "WebSocket close frame received"
                 );
                 break;
@@ -326,6 +325,11 @@ pub async fn handle_connection(
         .await;
 }
 
+// A frame can contain both the handshake token and private message content.
+fn log_received_bot_frame(text: &str) {
+    debug!(len = text.len(), "Received bot frame");
+}
+
 fn log_websocket_error(error: &impl std::fmt::Display, bot_uuid: Option<&str>, registered: bool) {
     error!(
         request_id = %bcs_observability::CurrentRequestId,
@@ -418,6 +422,20 @@ mod log_tests {
         });
 
         events.lock().unwrap().pop().expect("expected error event")
+    }
+
+    #[test]
+    fn frame_diagnostics_only_include_length() {
+        let capture = EventCapture::default();
+        let events = Arc::clone(&capture.events);
+        let frame = r#"{"params":{"token":"fixture-secret","message":"fixture-private"}}"#;
+        tracing::subscriber::with_default(tracing_subscriber::registry().with(capture), || {
+            log_received_bot_frame(frame);
+        });
+        let event = events.lock().unwrap().pop().unwrap();
+        assert_eq!(event["len"], frame.len().to_string());
+        assert_eq!(event["message"], "Received bot frame");
+        assert_eq!(event.len(), 2);
     }
 
     #[test]
