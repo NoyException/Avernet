@@ -83,6 +83,19 @@ of each new long report, even alongside corrections. Keep additional details
 separate from the main claim; do not infer approval from a courtesy reply.
 This is a quality hint, not an assertion that the model extracted every row.
 
+[Grounding](src/grounding.rs) is a lexical rejection check, not an entailment
+proof. `focus5-tail12-v10` prevents reuse of drafts from before this change.
+Check Extract against cited sources and changed writer blocks against only the
+selected Evidence. Check the raw repair claim against the original and each
+changed block against its own cited original or fully cited prior units. Missing
+server input is `Invalid`, not an empty support set or a model failure.
+The check distinguishes explicit action states, inclusion targets, quantities,
+and simple table rows with unit-bearing headers. It ignores list ordinals and
+sampling labels. Limit named-row matching to 256 pipe lines per block; reject
+larger comparisons. Ambiguous objects, inferred conditions, alternative wording
+and chronology still need human review. No extra storage reads or model calls
+are made by the validator itself.
+
 After a rejected model attempt, the planner prefers a keep-all recovery instruction
 if it fits the original budget. Reproduce unrelated editable units with their
 citations and edit related ones in place; returning only a patch can drop an

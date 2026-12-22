@@ -74,7 +74,7 @@ async fn only_self_or_authorized_owner_can_project_exact_target_bot() {
     let query=ReadSessionMinutes {caller:caller(None,Some("owner")),session_id:session.id.clone(),view_bot_id:Some("new-bot".into())};
     let page=app.minutes_sources(query.clone(),-1).await.unwrap();
     let derived=|version:&str| format!("{:x}",Sha256::digest(serde_json::json!([
-        "local","local","owner","new-bot","policy","focus5-tail12-v9","attributed-corrections-v17",version
+        "local","local","owner","new-bot","policy","focus5-tail12-v10","attributed-corrections-v17",version
     ]).to_string().as_bytes()));
     assert_eq!(page.view_key,derived("native-tail-v9"));
     assert_ne!(page.view_key,derived("native-tail-v8"));

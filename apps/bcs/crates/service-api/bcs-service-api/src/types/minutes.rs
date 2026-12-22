@@ -89,7 +89,7 @@ pub struct MinutesDocument {
 /// Larger human sources are resolved on demand. Bot sources fail closed.
 pub const MINUTES_SOURCE_BYTES: usize = 32 * 1024;
 
-pub const MINUTES_ALGORITHM: &str = "focus5-tail12-v9";
+pub const MINUTES_ALGORITHM: &str = "focus5-tail12-v10";
 pub const MINUTES_PROMPTS: &str = "attributed-corrections-v17";
 pub const MINUTES_PROJECTION: &str = "native-sources-v3";
 

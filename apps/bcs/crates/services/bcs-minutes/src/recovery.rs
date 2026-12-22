@@ -167,22 +167,23 @@ pub(super) fn parse_repair(
     let Stage::Repair { source, evidence_id } = &prompt.stage else {
         return Err(MinutesFailure::Invalid);
     };
+    let input: serde_json::Value = serde_json::from_str(&prompt.user).map_err(|_| MinutesFailure::Invalid)?;
+    let message = &input["ORIGINAL_MESSAGE"];
+    let original = message["text"].as_str().filter(|s| !s.trim().is_empty()).ok_or(MinutesFailure::Invalid)?;
+    if message["event_id"] != source.event_id || input["NEW_EVIDENCE_ID"] != *evidence_id {
+        return Err(MinutesFailure::Invalid);
+    }
     let reply: RepairReply = decode(text)?;
-    if let Ok(input) = serde_json::from_str::<serde_json::Value>(&prompt.user) {
-        if let Some(original) = input
-            .get("ORIGINAL_MESSAGE")
-            .and_then(|message| message.get("text"))
-            .and_then(serde_json::Value::as_str)
-        {
-            if !extract::risk_supported(&extract::claim_text(&reply.evidence), original) {
-                return Err(MinutesFailure::ModelInvalid);
-            }
-        }
+    if !grounding::supported(&extract::claim_text(&reply.evidence), original) {
+        return Err(MinutesFailure::ModelInvalid);
     }
     let mut evidence = reply.evidence.bind(vec![source.clone()])?
         .ok_or(MinutesFailure::ModelInvalid)?;
     evidence.evidence_id = evidence_id.clone();
-    let (fixed, tail) = writer::validate(reply.tail_blocks, vec![], previous, prompt)?;
+    let (fixed, tail) = writer::validate(
+        reply.tail_blocks, vec![], previous, prompt,
+        writer::Support::Repair { original, new_id: evidence_id },
+    )?;
     Ok((fixed, tail, evidence))
 }
 

@@ -2,8 +2,7 @@ mod layout;
 
 use super::*;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
-use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const SYSTEM: &str = include_str!("writer_system.txt");
 const RELEASE_SYSTEM: &str = concat!(
@@ -32,7 +31,7 @@ pub(super) fn ids(blocks: &[MinutesBlock]) -> Vec<String> {
 fn replacements(active: &[&Evidence], fresh: &[Evidence]) -> Vec<TailRelease> {
     // A history link identifies an utterance, not one of its extracted facts.
     // Count all active primary bindings, including decisions and multi-source claims.
-    let mut bindings = std::collections::BTreeMap::new();
+    let mut bindings = BTreeMap::new();
     for source in active.iter().flat_map(|e| &e.sources).filter(|s| !s.context) {
         *bindings.entry(&source.event_id).or_insert(0) += 1;
     }
@@ -83,7 +82,7 @@ fn replacements(active: &[&Evidence], fresh: &[Evidence]) -> Vec<TailRelease> {
 // A long utterance can span several two-update checkpoints. Point out its
 // editable siblings without treating a shared history citation as a new act.
 fn same_message_groups<'a>(old: &[&'a Evidence], updates: &'a [Evidence]) -> Vec<Vec<&'a str>> {
-    let mut groups = std::collections::BTreeMap::new();
+    let mut groups = BTreeMap::new();
     for item in old.iter().copied().chain(updates) {
         let mut primary = item.sources.iter().filter(|s| !s.context);
         if let (Some(source), None) = (primary.next(), primary.next()) {
@@ -253,84 +252,51 @@ struct Reply {
     released: Vec<TailRelease>,
 }
 
-// Validate the original answer before doing layout work, and the final
-// boundaries again if moving/removing a block changed its neighbours.
-fn support_text(value: &Value) -> Option<(String, String)> {
-    Some((
-        value.get("evidence_id")?.as_str()?.to_owned(),
-        [
-            value.get("statement")?.as_str()?,
-            value.get("detail").and_then(Value::as_str).unwrap_or_default(),
-        ]
-        .join(" "),
-    ))
+// Reconstruct support from the exact bounded request. Missing server-owned
+// fields are an invariant failure, not a model retry or a validation bypass.
+#[derive(Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+struct WriterInput {
+    tail_support: Vec<Evidence>,
+    new_updates: Vec<Evidence>,
+    reference_only: Vec<Evidence>,
 }
 
-// Evidence IDs prove attribution, not semantic entailment. Before accepting a
-// draft, conservatively reject new values and condition/status relations that
-// are absent from the selected Evidence statements. This intentionally does
-// not attempt to prove every paraphrase.
-fn validate_risky_content(
-    blocks: &[MinutesBlock],
-    previous: &[MinutesBlock],
-    prompt: &MinutesPrompt,
-) -> WorkResult<()> {
-    let input: Value = serde_json::from_str(&prompt.user).map_err(|_| MinutesFailure::Invalid)?;
-    if !matches!(&prompt.stage, Stage::Write { .. }) {
-        let original = input
-            .get("ORIGINAL_MESSAGE")
-            .and_then(|message| message.get("text"))
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        if original.is_empty() {
+pub(super) enum Support<'a> {
+    Writer(BTreeMap<String, String>),
+    Repair { original: &'a str, new_id: &'a str },
+}
+
+impl Support<'_> {
+    fn check(&self, block: &MinutesBlock, previous: &[MinutesBlock]) -> WorkResult<()> {
+        if previous.iter().any(|old| old.evidence_ids == block.evidence_ids
+            && old.markdown.trim() == block.markdown.trim()) {
             return Ok(());
         }
-        let support = format!("{} {}", original, body(previous));
-        for block in blocks {
-            if !extract::risk_supported(&block.markdown, &support) {
-                return Err(MinutesFailure::ModelInvalid);
+        let cited = &block.evidence_ids;
+        let mut texts = Vec::new();
+        match self {
+            Self::Writer(by_id) => {
+                for id in cited {
+                    texts.push(by_id.get(id).ok_or(MinutesFailure::Invalid)?.as_str());
+                }
+            }
+            Self::Repair { original, new_id } => {
+                if cited.iter().any(|id| id == new_id) { texts.push(*original); }
+                // A prior block is the smallest attributable unit in a raw
+                // repair. One shared ID cannot justify borrowing the rest.
+                for old in previous {
+                    if old.evidence_ids.iter().all(|id| cited.contains(id)) {
+                        texts.push(&old.markdown);
+                    }
+                }
             }
         }
-        return Ok(());
-    };
-
-    let mut by_id = BTreeSet::new();
-    let mut support_by_id = std::collections::BTreeMap::new();
-    for key in ["TAIL_SUPPORT", "NEW_UPDATES", "REFERENCE_ONLY"] {
-        let Some(values) = input.get(key).and_then(Value::as_array) else {
-            continue;
-        };
-        for value in values {
-            if let Some((id, text)) = support_text(value) {
-                by_id.insert(id.clone());
-                support_by_id.insert(id, text);
-            }
-        }
-    }
-    // Small unit-level callers may construct a minimal prompt without the
-    // serialized Evidence arrays. Keep those callers focused on Markdown
-    // structure; production plans always include the arrays above.
-    if by_id.is_empty() {
-        return Ok(());
-    }
-    for block in blocks {
-        if previous.iter().any(|old| {
-            old.evidence_ids == block.evidence_ids && old.markdown.trim() == block.markdown.trim()
-        }) {
-            continue;
-        }
-        let support = block
-            .evidence_ids
-            .iter()
-            .filter_map(|id| support_by_id.get(id))
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ");
-        if support.is_empty() || !extract::risk_supported(&block.markdown, &support) {
+        if texts.is_empty() || !grounding::supported(&block.markdown, &texts.join("\n")) {
             return Err(MinutesFailure::ModelInvalid);
         }
+        Ok(())
     }
-    Ok(())
 }
 
 fn validate_units(blocks: &mut [MinutesBlock]) -> WorkResult<()> {
@@ -361,8 +327,25 @@ pub(super) fn parse(
     previous: &[MinutesBlock],
     prompt: &MinutesPrompt,
 ) -> WorkResult<(Vec<MinutesBlock>, Vec<MinutesBlock>)> {
+    let Stage::Write { allowed, updates, .. } = &prompt.stage else {
+        return Err(MinutesFailure::Invalid);
+    };
+    let input: WriterInput = serde_json::from_str(&prompt.user).map_err(|_| MinutesFailure::Invalid)?;
+    if updates.is_empty() || !input.new_updates.iter().map(|e| &e.evidence_id).eq(updates) {
+        return Err(MinutesFailure::Invalid);
+    }
+    let mut by_id = BTreeMap::new();
+    for item in input.tail_support.into_iter().chain(input.new_updates).chain(input.reference_only) {
+        let text = [item.statement, item.detail.unwrap_or_default()].join("\n");
+        if text.trim().is_empty() || by_id.insert(item.evidence_id, text).is_some() {
+            return Err(MinutesFailure::Invalid);
+        }
+    }
+    if allowed.iter().any(|id| !by_id.contains_key(id)) {
+        return Err(MinutesFailure::Invalid);
+    }
     let Reply { tail_blocks, released } = decode(text)?;
-    validate(tail_blocks, released, previous, prompt)
+    validate(tail_blocks, released, previous, prompt, Support::Writer(by_id))
 }
 
 pub(super) fn validate(
@@ -370,6 +353,7 @@ pub(super) fn validate(
     released: Vec<TailRelease>,
     previous: &[MinutesBlock],
     prompt: &MinutesPrompt,
+    grounding: Support<'_>,
 ) -> WorkResult<(Vec<MinutesBlock>, Vec<MinutesBlock>)> {
     let active = ids(previous);
     let repair_ids;
@@ -393,7 +377,9 @@ pub(super) fn validate(
         }
     }
     validate_units(&mut tail_blocks)?;
-    validate_risky_content(&tail_blocks, previous, prompt)?;
+    for block in &tail_blocks {
+        grounding.check(block, previous)?;
+    }
     let support = ids(&tail_blocks);
     let mut missing: BTreeSet<_> = active
         .into_iter()

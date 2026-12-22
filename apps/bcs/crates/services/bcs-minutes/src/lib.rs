@@ -3,6 +3,7 @@ mod brief;
 mod joins;
 pub use joins::JoinService;
 mod extract;
+mod grounding;
 mod recovery;
 mod writer;
 
