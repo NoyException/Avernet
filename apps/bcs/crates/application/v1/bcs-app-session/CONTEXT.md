@@ -129,7 +129,7 @@ revocation terminates the job. Check the 30-minute automatic grant after
 asynchronous validation, after loading the brief and after the final store
 transition. A late acknowledgement leaves the grant spent and suppresses
 the handover. Human views use `native-tail-v9` and Bot views use
-`native-handover-v2` to isolate [writer and handover changes](../../../services/bcs-minutes/CONTEXT.md)
+`native-handover-v3` to isolate [writer and handover changes](../../../services/bcs-minutes/CONTEXT.md)
 from previously derived documents. Both keys include the algorithm and prompt
 versions. `bot_brief_slice` is the single Bot source port: use `through=None`
 to discover the head and pass the inclusive cutoff for the bound snapshot.

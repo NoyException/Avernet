@@ -332,6 +332,34 @@ fn cutoff_prevents_new_decision_and_unsupported_remaining_action() -> WorkResult
 }
 
 #[test]
+fn handover_checks_facts_per_item_not_per_snapshot() -> WorkResult<()> {
+    let owner = MinutesOwner {
+        session: "s".into(), tenant: None, user: None, actor: "bot".into(),
+        policy: "p".into(), cutoff: Some(2), join: None,
+    };
+    let inputs = [source(1, "可选服务无报价不能推断免费，尚未下单。"), source(2, "请确认场租，预算6,500元。")];
+    let evidence = extract::parse(&json!({"evidences":[row(&inputs[0].text, &["m1"]),
+        {"statement":"请确认场租", "statement_type":"state", "detail":"预算6,500元", "source_event_ids":["m2"]}]
+    }).to_string(), &inputs, &[], 0)?;
+    let parse = |title: &str, text: &str, next: &str, id: &str| {
+        let reply = json!({"matters":[{"subject":title,"summary":{"text":text,"refs":["S1"]},
+            "remaining":[{"text":next,"refs":[id]}]}]});
+        brief::parse(&owner, &reply.to_string(), &evidence)
+    };
+    parse("场租预算6500元", "尚未下单", "请确认场租，预算6500元", "S2")?;
+    for bad in [
+        parse("报价", "尚未下单", "可选服务无报价不能推断免费，需确认报价", "S1"),
+        parse("报价", "已下单", "请确认场租", "S2"),
+        parse("报价", "可选服务6500元", "请确认场租", "S2"),
+        parse("预算7000元", "尚未下单", "请确认场租", "S2"),
+        parse("报价", "尚未下单", "请确认场租，预算6500美元", "S2"),
+    ] {
+        assert!(matches!(bad, Err(MinutesFailure::ModelInvalid)));
+    }
+    Ok(())
+}
+
+#[test]
 fn reversal_can_cite_only_the_frozen_evidence_in_the_actual_window() -> WorkResult<()> {
     let inputs = [source(1, "同意周五上线"), source(2, "改周一")];
     let ev = extract::parse(

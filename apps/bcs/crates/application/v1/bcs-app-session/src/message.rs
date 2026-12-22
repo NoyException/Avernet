@@ -59,7 +59,7 @@ impl SessionMessageService for SessionServiceImpl {
             limit: 20, before: None,
         }, after, through).await.map_err(map_group_use_case_error)?;
         page.view_key = format!("{:x}", Sha256::digest(serde_json::json!([
-            self.env, query.caller.tenant(), query.caller.actor_id(), query.bot_id, page.view_key, MINUTES_ALGORITHM, MINUTES_PROMPTS, "native-handover-v2"
+            self.env, query.caller.tenant(), query.caller.actor_id(), query.bot_id, page.view_key, MINUTES_ALGORITHM, MINUTES_PROMPTS, "native-handover-v3"
         ]).to_string().as_bytes()));
         Ok(page)
     }

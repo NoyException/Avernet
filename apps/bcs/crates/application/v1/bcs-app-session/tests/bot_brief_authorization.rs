@@ -73,9 +73,16 @@ async fn only_self_or_authorized_owner_can_project_exact_target_bot() {
     use sha2::{Digest,Sha256};
     let query=ReadSessionMinutes {caller:caller(None,Some("owner")),session_id:session.id.clone(),view_bot_id:Some("new-bot".into())};
     let page=app.minutes_sources(query.clone(),-1).await.unwrap();
-    let derived=|version:&str| format!("{:x}",Sha256::digest(serde_json::json!([
-        "local","local","owner","new-bot","policy","focus5-tail12-v10","attributed-corrections-v17",version
+    let view_key=|actor:&str, version:&str| format!("{:x}",Sha256::digest(serde_json::json!([
+        "local","local",actor,"new-bot","policy","focus5-tail12-v10","attributed-corrections-v17",version
     ]).to_string().as_bytes()));
+    let brief = app.bot_brief_slice(ReadBotBrief {
+        caller: select_principal(&query.caller, IdentityPolicy::HumanOrOwnedBot).unwrap(),
+        session_id: session.id.clone(), bot_id: "new-bot".into(),
+    }, -1, None).await.unwrap();
+    assert_eq!(brief.view_key,view_key("human_owner", "native-handover-v3"));
+    assert_ne!(brief.view_key,view_key("human_owner", "native-handover-v2"));
+    let derived = |version: &str| view_key("owner", version);
     assert_eq!(page.view_key,derived("native-tail-v9"));
     assert_ne!(page.view_key,derived("native-tail-v8"));
     assert_ne!(page.view_key,derived("native-tail-v7"));

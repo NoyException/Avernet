@@ -176,7 +176,7 @@ flowchart LR
     MSG --> BOTVIEW[Bot 视角<br/>目标 Bot / cutoff / 入群 UUID / 授权]
 
     HUMANVIEW --> HTASK[独立 view_key<br/>`native-tail-v9`]
-    BOTVIEW --> BTASK[独立 view_key<br/>`native-handover-v2`]
+    BOTVIEW --> BTASK[独立 view_key<br/>`native-handover-v3`]
 
     HTASK --> HDOC[人类 Markdown 纪要<br/>固定块 + 可编辑尾段 + 逐块来源]
     BTASK --> BBRIEF[私有 handover<br/>matters / summary / remaining]

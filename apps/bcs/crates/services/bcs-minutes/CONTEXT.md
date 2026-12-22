@@ -106,8 +106,14 @@ copies, corrections, retained IDs and recovery.
 
 [Bot handover guidance](src/brief_matters_system.txt) distinguishes missing
 information from an explicitly assigned action or blocker. A withdrawal does
-not implicitly cancel someone else's decision. Citation validation cannot
-establish semantic support; review action ownership separately. Keep version
+not implicitly cancel someone else's decision. The [parser](src/brief.rs) checks
+numbers, units and recognized action states against each summary or remaining
+item's own cited statements and details. A subject may use the union of its
+matter's citations, never another matter. Reject unsupported output as
+`ModelInvalid` before publishing; Bot views use `native-handover-v3`. This
+narrower check does not require every number to survive or apply the human
+table and condition rules to compressed handovers. Review omissions, object
+assignment and action ownership separately. Keep version
 constants in the service API aligned with the [online minutes contract tests](../../application/v1/bcs-app-session/tests/online_minutes.rs).
 
 For ViewChanged the engine discards the in-flight result and requests an

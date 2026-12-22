@@ -252,9 +252,9 @@ fn inclusions(text: &str) -> Vec<(Mode, &str)> {
     found
 }
 
-fn compatible(output: &str, support: &str) -> bool {
+fn quantities_and_actions(output: &str, support: &str) -> bool {
     let values = quantities(support);
-    if !quantities(output).into_iter().all(|(n, u)| {
+    quantities(output).into_iter().all(|(n, u)| {
         if u.is_empty() {
             values
                 .range((n.clone(), "")..)
@@ -263,8 +263,17 @@ fn compatible(output: &str, support: &str) -> bool {
         } else {
             values.contains(&(n, u))
         }
-    }) || !actions(output).is_subset(&actions(support))
-    {
+    }) && actions(output).is_subset(&actions(support))
+}
+
+// Handover prose compresses multiple clauses into one line. Applying the
+// writer's full inclusion/condition matching here rejects benign paraphrases.
+pub(super) fn supported_brief(output: &str, support: &str) -> bool {
+    quantities_and_actions(&facts(output), &facts(support))
+}
+
+fn compatible(output: &str, support: &str) -> bool {
+    if !quantities_and_actions(output, support) {
         return false;
     }
 
