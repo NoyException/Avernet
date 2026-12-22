@@ -322,3 +322,58 @@ async fn dispatcher_classifies_invalid_output_and_rechecks_scope_before_recovery
         }
     }
 }
+
+// The opt-in probe accepts no source input. The parent supplies only model
+// replies over stdin and never passes credentials to this test process.
+struct ProbeModel;
+
+fn emit(value: Value) {
+    use std::io::Write;
+    println!("RECOVERY:{value}");
+    std::io::stdout().flush().unwrap();
+}
+
+#[async_trait]
+impl LlmChatCompletionPort for ProbeModel {
+    async fn complete(&self, request: LlmChatCompletionRequest) -> Result<LlmChatCompletionResponse, LlmError> {
+        let payload = request.messages[1].content.as_str().unwrap();
+        let _: Value = serde_json::from_str(payload).unwrap();
+        emit(json!({"request": request}));
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        let content = serde_json::from_str::<String>(&line).unwrap();
+        Ok(LlmChatCompletionResponse { content, raw: Default::default() })
+    }
+}
+
+#[tokio::test]
+#[ignore = "synthetic only: an external model probe supplies model replies"]
+async fn synthetic_dispatch_probe() {
+    let history = Arc::new(History::default());
+    history.head.store(22, Ordering::SeqCst);
+    let store = Arc::new(MemoryMinutesRepo::default());
+    let engine = Arc::new(MinutesEngine::new(store.clone()));
+    let app = SessionMinutesServiceImpl::new(history.clone(), engine.clone());
+    let d = MinutesDispatcher { engine, sources: history.clone(), joins: None,
+        llm: Arc::new(ProbeModel), model: "synthetic".into() };
+    emit(json!({"sources":([1, 2, 21, 22, 23].map(event))}));
+    app.start(query()).await.unwrap();
+    history.head.store(23, Ordering::SeqCst);
+    for _ in 0..48 {
+        assert!(d.dispatch_one().await.unwrap());
+        let doc = app.read(query()).await.unwrap();
+        let mut refs = vec![];
+        for i in 0..doc.blocks.len() {
+            refs.push(app.citations(query(), doc.document_id.clone(), doc.revision, i).await.unwrap());
+        }
+        emit(json!({"doc":doc, "refs":refs}));
+        if doc.status == "complete" {
+            assert_eq!(store.load("view").await.unwrap().unwrap().progress.rendered, 23);
+            return;
+        }
+        if doc.status == "retrying" {
+            wait_through(store.load("view").await.unwrap().unwrap().due).await;
+        }
+    }
+    panic!("synthetic checkpoint did not drain");
+}
