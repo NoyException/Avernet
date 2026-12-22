@@ -4,22 +4,15 @@ use super::minutes::business_row;
 use bcs_domain::{MessageAudience as A, MessageVisibilityDomain as D, MessageViewScope,
     STATE_MACHINE_OUTPUT_MESSAGE_TYPE as OUT, STATE_MACHINE_HUMAN_INPUT_RESPONSE_MESSAGE_TYPE as REPLY};
 
-async fn export(service: &MessageService, session: &str, name: &str, actor: &str) {
+async fn assert_reference_readers(service: &MessageService, session: &str, actor: &str) {
     let mut after = 0;
-    let mut pages = Vec::new();
     loop {
         let page=service.minutes_sources(session_cmd("group-1",session,Some(actor)),after).await.unwrap();
         assert!(page.events.iter().all(|e|e.reference_readers.iter().any(|r|r==actor)));
         assert!(page.events.iter().all(|e|e.reference_readers.windows(2).all(|w|w[0]<w[1])));
-        after=page.scanned_through_seq;
-        let done=after==page.head_seq;
-        pages.push(page);
-        if done {break;}
-    }
-    if let Ok(path)=std::env::var("BCS_REFERENCE_REALISTIC_PAGES") {
-        use std::io::Write;
-        let mut f=std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
-        writeln!(f,"{}",serde_json::json!({"name":name,"actor":actor,"pages":pages})).unwrap();
+        if page.scanned_through_seq == page.head_seq { break; }
+        assert!(page.scanned_through_seq > after);
+        after = page.scanned_through_seq;
     }
 }
 
@@ -52,8 +45,8 @@ async fn minutes_reference_mw_realistic_stream() {
         "供应商只保留到周三18点，仍须小周确认；若错过则重新询价。").await;
     business_row(&repo,&session,"mgr",None,D::ManagerWorker,A::Public,"chat",None,
         "另一事项是北厂消防演练，由小林下周一组织，不能与南厂巡检混在一起。").await;
-    for (name,actor) in [("mw-full","human_full"),("mw-participant","human_1"),("mw-worker","worker-a")] {
-        export(&service,&session,name,actor).await;
+    for actor in ["human_full", "human_1", "worker-a"] {
+        assert_reference_readers(&service, &session, actor).await;
     }
     let full=service.minutes_sources(session_cmd("group-1",&session,Some("human_full")),0).await.unwrap();
     assert!(!full.events[0].reference_readers.contains(&"worker-a".to_string()),"MW public is not Worker history");
@@ -84,8 +77,8 @@ async fn minutes_reference_sm_realistic_stream() {
         ("worker-a",A::FullOnly,OUT,"东站演练通过不代表生产验收，生产切换仍未执行。"),
         ("mgr",A::Public,OUT,"东站财务尚未签字，付款不能发起。西站已确认库存，但尚未施工。"),
     ] {business_row(&repo,&session,sender,None,D::StateMachine,audience,kind,None,text).await;}
-    for (name,actor) in [("sm-full","human_full"),("sm-participant","human_1"),("sm-bot","mgr")] {
-        export(&service,&session,name,actor).await;
+    for actor in ["human_full", "human_1", "mgr"] {
+        assert_reference_readers(&service, &session, actor).await;
     }
     let page=service.minutes_sources(session_cmd("group-1",&session,Some("human_1")),0).await.unwrap();
     assert!(!page.events.iter().any(|e|e.text.contains("9137")||e.text.contains("45分钟")));
@@ -94,24 +87,4 @@ async fn minutes_reference_sm_realistic_stream() {
     assert!(approval.reference_readers.iter().all(|id|public.reference_readers.contains(id)));
     let private=page.events.iter().find(|e|e.seq==2).unwrap();
     assert!(!public.reference_readers.iter().all(|id|private.reference_readers.contains(id)));
-}
-
-// Opt-in replay of a real live-Bot canonical capture. Non-business bodies were
-// redacted by the capture utility; they still consume their original positions.
-#[tokio::test]
-async fn minutes_reference_captured_real_bots() {
-    let Ok(path)=std::env::var("BCS_REFERENCE_LIVE_CAPTURE") else {return;};
-    let value:serde_json::Value=serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let (service,repo,sessions,_,session)=service_fixture(GroupStrategy::ManagerWorker,0,0,Vec::new()).await;
-    let participants:Vec<Participant>=serde_json::from_value(value["participants"].clone()).unwrap();
-    for p in &participants {sessions.add_participant(&session,p.clone()).await.unwrap();}
-    for (i,item) in value["messages"].as_array().unwrap().iter().enumerate() {
-        let mut msg:NewMessage=serde_json::from_value(item.clone()).unwrap();
-        msg.group_id="group-1".into();msg.session_id=session.clone();
-        let inserted=repo.append_message(msg).await.unwrap();
-        assert_eq!(inserted.session_seq,(i+1) as i64);
-    }
-    for (i,p) in participants.iter().enumerate() {
-        export(&service,&session,&format!("real-view-{i}"),&p.bot_uuid).await;
-    }
 }

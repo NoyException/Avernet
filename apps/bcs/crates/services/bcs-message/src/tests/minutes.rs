@@ -81,10 +81,8 @@ async fn minutes_mw_worker_and_manager_match_history_ownership_without_run_reply
         business_row(&repo,&session,sender,owner,Domain::ManagerWorker,audience,kind,client,text).await;
     }
     let worker = service.minutes_sources(session_cmd("group-1",&session,Some("worker-a")),0).await.unwrap();
-    export_bot_page("mw-worker", &worker);
     assert_eq!(worker.events.iter().map(|e|e.text.as_str()).collect::<Vec<_>>(),vec!["核算护理套餐产能","日产能最多20单，超出需延期"]);
     let manager = service.minutes_sources(session_cmd("group-1",&session,Some("mgr")),0).await.unwrap();
-    export_bot_page("mw-manager", &manager);
     assert_eq!(manager.events.len(),3);
     assert!(!manager.events.iter().any(|e|e.text.contains("内部回执")));
     assert_eq!(manager.scanned_through_seq,6);
@@ -109,12 +107,10 @@ async fn minutes_mw_human_participant_respects_directed_audiences_and_scope_chan
     }
     let page = service.minutes_sources(session_cmd("group-1",&session,Some("human_1")),0).await.unwrap();
     assert_eq!(page.events.iter().map(|e|e.text.as_str()).collect::<Vec<_>>(),vec!["公开：品质不变","本人的定向事项"]);
-    export_synthetic_page("mw-participant", &page);
     sessions.update_participant_message_view_scope(&session,"human_1",MessageViewScope::Full).await.unwrap();
     let full = service.minutes_sources(session_cmd("group-1",&session,Some("human_1")),0).await.unwrap();
     assert_ne!(page.view_key,full.view_key);
     // Full retains MW's pre-existing owner filter; it is not carte blanche over private copies.
-    export_synthetic_page("mw-full", &full);
     assert_eq!(full.events.len(),3);
     assert!(!full.events.iter().any(|e|e.text.contains("本人的定向")));
 }
@@ -154,7 +150,6 @@ async fn minutes_state_machine_includes_business_outputs_and_human_confirmation_
         if !standalone { assert!(page.events[2].text.contains("采购仍待外部执行")); }
         assert_eq!(page.scanned_through_seq,9);
         assert!(!page.completed,"run artifacts do not complete the containing Session");
-        if strategy == GroupStrategy::StateMachine { export_synthetic_page("sm-participant", &page); }
         sessions.update_participant_message_view_scope(&session,"human_1",MessageViewScope::Full).await.unwrap();
         let full = service.minutes_sources(session_cmd("group-1",&session,Some("human_1")),0).await.unwrap();
         assert_eq!(ids(&full), if standalone { vec![1, 3, 4] } else { vec![1, 3, 4, 5] });
@@ -172,7 +167,6 @@ async fn minutes_state_machine_includes_business_outputs_and_human_confirmation_
         let bot = service.minutes_sources(session_cmd("group-1",&session,Some("mgr")),0).await.unwrap();
         assert_eq!(ids(&bot), if standalone { vec![] } else { vec![5] });
         assert!(bot.events.iter().all(|e| e.activity.as_ref().unwrap().event == "published"));
-        if strategy == GroupStrategy::StateMachine { export_synthetic_page("sm-full", &full); }
         assert_eq!(full.events[0].text, "测算：单日20单，尚待复核");
         assert_eq!(full.events[0].activity.as_ref().unwrap().event, "output");
         assert!(!full.events.iter().any(|e|e.text.contains("内部运行面板") || e.text.contains("私聊不纳入")));
@@ -209,17 +203,6 @@ async fn minutes_hidden_page_advances_then_reads_later_visible_business() {
     assert_eq!(first.view_key,second.view_key);
 }
 
-
-// Explicit opt-in export of synthetic, permission-projected sources for the paid model probe.
-fn export_synthetic_page(name: &str, page: &bcs_service_api::application::v1::MinutesSourcePage) {
-    use std::io::Write;
-    if let Ok(path) = std::env::var("BCS_MINUTES_SYNTHETIC_PAGES") {
-        let mut file=std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
-        writeln!(file,"{}",serde_json::json!({"name":name,"page":page})).unwrap();
-    }
-}
-
-
 #[tokio::test]
 async fn minutes_one_shot_obeys_state_machine_persistence_and_cutoff_in_mixed_sessions() {
     for strategy in [GroupStrategy::Chat,GroupStrategy::ManagerWorker] {
@@ -236,15 +219,6 @@ async fn minutes_one_shot_obeys_state_machine_persistence_and_cutoff_in_mixed_se
             assert_eq!(page.events[0].text,"正常业务文本");
             assert_eq!(page.scanned_through_seq,2);
         }
-    }
-}
-
-
-fn export_bot_page(name: &str, page: &bcs_service_api::application::v1::MinutesSourcePage) {
-    use std::io::Write;
-    if let Ok(path) = std::env::var("BCS_BRIEF_SYNTHETIC_PAGES") {
-        let mut file=std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
-        writeln!(file,"{}",serde_json::json!({"name":name,"page":page})).unwrap();
     }
 }
 

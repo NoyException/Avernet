@@ -25,7 +25,7 @@ Read only the sources relevant to the boundary being changed.
 | Backend apply engine, Bot Config Manifest and Bot Genome | [`core/apply_engine/README.md`](apps/backend/src/agentclaw/community/core/apply_engine/README.md) (the engine and its typed desired state), [`core/bot_config_manifest/README.md`](apps/backend/src/agentclaw/community/core/bot_config_manifest/README.md) and [`core/bot_genome/README.md`](apps/backend/src/agentclaw/community/core/bot_genome/README.md) (the two compilers; the genome also subscribes to its applies' ends to settle promotions, RSI-04), [ADR 0019](docs/adr/0019-bot-genome-is-the-unit-of-evolution.md), [ADR 0020](docs/adr/0020-promotion-is-platform-owned.md), and [ADR 0022](docs/adr/0022-apply-engine-desired-state-and-observed-drift.md) |
 | BaaS | [BaaS guide](apps/baas/README.md), its flow and diagnostic navigation, and the affected contract |
 | Engine | root `AGENTS.md`, the closest local guidance, and the relevant runtime-layout contract |
-| BCS | [BCS guide](apps/bcs/README.md), `apps/bcs/AGENTS.md`, `apps/bcs/CLAUDE.md`, then the closest crate `CONTEXT.md` |
+| BCS | [BCS guide](apps/bcs/README.md), [minutes](apps/bcs/README.md#native-minutes), `apps/bcs/AGENTS.md`, `apps/bcs/CLAUDE.md`, then the closest crate `CONTEXT.md` |
 | BCSFuse | [BCSFuse guide](apps/bcsfuse/README.md), its existing document index, flow and diagnostic navigation |
 | Frontend | `apps/frontend/AGENTS.md` and the affected API/UI contract |
 | Gateway | [Gateway guide](apps/gateway/README.md) — teamclawgw community edition, open-source gateway skeleton (DI/SPI plugin pattern). |
@@ -33,7 +33,6 @@ Read only the sources relevant to the boundary being changed.
 | Frontend nextgen | [Nextgen README](apps/frontend-nextgen/README.md) and [CLAUDE.md](apps/frontend-nextgen/CLAUDE.md) — open-core export from TeamClaw; boundary rules live in its `CLAUDE.md`. |
 | Evolution RSI control plane | [Offline runs](apps/backend/src/agentclaw/community/core/evolution_runs/README.md), [pre-release CI and smoke](docs/specs/2026-12-03-evolution-backend-control/preflight.md), [Bot binding drafts](apps/backend/src/agentclaw/community/core/evolution_bindings/README.md), [Backend release catalog](apps/backend/src/agentclaw/community/core/evolution_catalog/README.md), [Evolution guide](apps/evolution/README.md), [shared Genome contracts](packages/genome-contracts/README.md), [ADR 0029](docs/adr/0029-backend-control-isolated-evolution-execution.md); [Backend release gates](docs/specs/2026-12-03-evolution-backend-control/spec.md). |
 | Evolverun / AgentEvolve | [Evolverun README](apps/evolverun/README.md) and [Agent evolve doc](docs/agent-evolve.md) — historical `clawweb-*` names retained in paths; `apps/evolverun` has no `AGENTS.md` yet. |
-| Minutes | [Engine](apps/bcs/crates/services/bcs-minutes/CONTEXT.md), [store](apps/bcs/crates/services/bcs-minutes-store/CONTEXT.md), [migration and reviews](docs/specs/2026-12-15-bcs-native-minutes/implementation.md) |
 
 Add a module-level `CONTEXT.md` only when that module has stable vocabulary
 that is not already defined here. Add it to this map in the same change.

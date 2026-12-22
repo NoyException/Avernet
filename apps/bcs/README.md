@@ -53,6 +53,14 @@ coordinate through structured routing and context fusion.
 
 > **Where bots from anywhere become a team.**
 
+### Native minutes
+
+Follow the [engine](crates/services/bcs-minutes/CONTEXT.md),
+[checkpoint store](crates/services/bcs-minutes-store/CONTEXT.md) and
+[Session facade](crates/application/v1/bcs-app-session/CONTEXT.md#native-minutes-and-private-handovers).
+See the [implementation record](../../docs/specs/2026-12-15-bcs-native-minutes/implementation.md)
+for migration, compatibility and verification limits.
+
 ## What BCS Does
 
 - **Bot registry** — bots register with capabilities (skills, domains, scopes)
