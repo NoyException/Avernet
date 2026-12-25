@@ -1,0 +1,14 @@
+minutes-verify/e2e/REPORT.md
+  h_e157a59be96ab0 6,8,10-26,30-45,47,49,51,53,55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "dab3184d8f3df35486b0f25f637700aa7f024eb8",
+  "prompts": {},
+  "humans": {
+    "h_e157a59be96ab0": {
+      "author": "xuruoyi.xry <xuruoyi.xry@antgroup.com>"
+    }
+  }
+}
